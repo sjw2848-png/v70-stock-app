@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#07101e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="V78.13.0 주식판" />
-  <title>V78.13.0 자동 종목리포트 통합판</title>
+  <meta name="apple-mobile-web-app-title" content="V78.15.0 주식판" />
+  <title>V78.15.0 자동 종목리포트 통합판</title>
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
@@ -16,7 +16,7 @@
 <body>
   <header class="topbar">
     <div class="brand-wrap">
-      <div class="eyebrow">V78.13.0 · 급등주·V78후보·관심주 자동리포트 검증판</div>
+      <div class="eyebrow">V78.15.0 · 급등주·추천주·관심주 자동리포트 통합판</div>
       <h1>오늘 사도 돼?</h1>
       <p id="connectionText">열자마자 YES · WAIT · NO만 먼저 확인</p>
     </div>
@@ -28,6 +28,14 @@
   </header>
 
   <main class="shell">
+    <section class="card workbench-panel" id="workbenchSection">
+      <div class="section-title-row"><div><b>한국·미국 자동 분석</b><span>종목 탐색 → 자료 수집 → 주도주 분류 → 시장별 15관점 리포트</span></div></div>
+      <div class="report-controls"><button id="workbenchRunBtn" class="primary" type="button">두 시장 한 번에 분석</button><label><input id="workbenchAuto" type="checkbox" checked /> 열린 정규장 5분마다 갱신</label></div>
+      <div id="workbenchStatus" class="status compact">앱이 열리면 자동으로 시작합니다. 별도 검증자료 파일은 필수가 아닙니다.</div>
+      <progress id="workbenchProgress" max="100" value="0" aria-label="자동 분석 진행률"></progress>
+      <div id="workbenchOverview" class="market-decision-grid"></div>
+      <p class="quality-note">기술조건상 유망 후보와 실제 신규진입 검증을 구분합니다. 무료 데이터에서 누락된 공식 위험·호가·전체시장 순위는 미확인으로 유지합니다. 거래 주문은 실행하지 않습니다.</p>
+    </section>
     <section class="answer-card card answer-wait" id="answerCard">
       <div class="answer-kicker">오늘의 한줄 결론</div>
       <div class="answer-word" id="answerWord">WAIT</div>
@@ -65,25 +73,22 @@
 
 
     <section class="surge-radar card" id="surgeRadarSection">
-      <div class="section-title-row"><div><b>🚀 오늘의 초급등주 레이더 · 국내/국외</b><span>검색 시점의 시장 상태를 확인해 정규장 종목은 당일 관찰, 닫힌 시장은 최근 정규장 참고용으로 분리합니다</span></div></div>
-      <div id="surgeMarketNow" class="market-now-strip"></div>
-      <div class="surge-controls surge-controls-v13">
-        <label>표시 시장<select id="surgeMarket"><option value="ALL" selected>국내 + 국외(미국)</option><option value="KR">국내 전체</option><option value="KOSPI">국내 KOSPI</option><option value="KOSDAQ">국내 KOSDAQ</option><option value="US">국외(미국) 전체</option><option value="NASDAQ">미국 NASDAQ</option><option value="NYSE">미국 NYSE</option></select></label>
-        <label>최소 상승률 %<input id="surgeMinChange" type="number" value="5" min="0" max="1000" step="1" /></label>
-        <label>국내 최소 거래대금(억)<input id="surgeMinTurnover" type="number" value="10" min="0" step="10" /></label>
-        <label>미국 최소 거래대금($M)<input id="surgeMinTurnoverUs" type="number" value="10" min="0" step="5" /></label>
-        <label class="surge-common-toggle"><input id="surgeCommonOnly" type="checkbox" checked /> 보통주 중심<br><small>ETF·ETN·스팩·우선주·워런트 제외</small></label>
-        <button id="surgeRefreshBtn" class="primary" type="button">국내·국외 급등주 검색</button>
+      <div class="section-title-row"><div><b>🚀 오늘의 초급등주 레이더</b><span>당일 상승률·거래대금으로 급등 후보를 찾고, 원하는 종목은 직접 넣어서 바로 분석할 수 있습니다</span></div></div>
+      <div class="surge-controls">
+        <label>시장<select id="surgeMarket"><option value="ALL">한국 + 미국</option><option value="KR">한국 전체</option><option value="US">미국 NYSE/Nasdaq</option><option value="KOSPI">코스피</option><option value="KOSDAQ">코스닥</option></select></label>
+        <label>최소 상승률 %<input id="surgeMinChange" type="number" value="5" min="0" max="29.99" step="1" /></label>
+        <label>한국 근사 거래대금(억)<input id="surgeMinTurnover" type="number" value="10" min="0" step="10" /></label>
+        <label>미국 근사 거래대금(백만 $)<input id="surgeUsTurnover" type="number" value="10" min="0" step="5" /></label><label><input id="surgeCommonOnly" type="checkbox" checked /> 보통주 중심</label>
+        <button id="surgeRefreshBtn" class="primary" type="button">오늘 급등주 검색</button>
       </div>
       <div class="surge-manual">
-        <select id="surgeManualMarket" aria-label="직접 추가 시장"><option value="AUTO" selected>시장 자동</option><option value="KR">국내</option><option value="US">미국</option></select>
-        <input id="surgeManualInput" type="text" autocomplete="off" placeholder="직접 넣기: 삼성전자, 005930, NVDA" />
+        <input id="surgeManualInput" type="text" autocomplete="off" placeholder="직접 넣기: 종목명 또는 6자리 코드" />
         <button id="surgeManualAddBtn" class="secondary" type="button">+ 레이더에 넣기</button>
         <button id="surgeManualClearBtn" class="ghost" type="button">직접 추가 비우기</button>
       </div>
-      <div id="surgeStatus" class="status compact">국내·미국 시장을 함께 확인합니다. 정규장이 닫힌 시장은 참고용으로 표시합니다.</div>
-      <div id="surgeList" class="surge-market-groups"></div>
-      <p class="quality-note">국내는 네이버 금융 구조화 데이터와 레거시 페이지를 교차 fallback하고, 미국은 Yahoo Finance screener를 사용합니다. <b>정규장 거래중</b>인 시장만 당일 관찰로 표시하며 프리/애프터마켓·장마감·휴장은 최근 정규장 <b>참고용</b>입니다. 급등 자체는 매수 근거가 아니므로 종목별 V78 분석을 다시 거칩니다.</p>
+      <div id="surgeStatus" class="status compact">기준을 정한 뒤 ‘오늘 급등주 검색’을 누르세요.</div>
+      <div id="surgeList" class="surge-list"></div>
+      <p class="quality-note">자동 목록은 한국 네이버·미국 Yahoo 탐색 목록을 사용합니다. 전체시장 전수조사가 아니며 근사 거래대금은 현재가×거래량입니다. 장중 시세는 지연될 수 있으며 <b>급등 = 매수 추천</b>이 아닙니다. ‘분석’ 버튼을 누르면 기존 V78 분석 엔진으로 해당 종목을 다시 확인합니다.</p>
     </section>
 
     <section class="live-search card" id="liveSearchSection">
@@ -103,38 +108,39 @@
       <div id="liveSearchResult" class="single-result"></div>
     </section>
 
+    <section class="card leader-center" id="leaderSection">
+      <div class="section-title-row"><div><b>한국·미국 주도주 검증</b><span>K-LEADER 100 / US-LEADER 100 · 시장마다 별도로 평가</span></div></div>
+      <div class="report-controls"><button id="leaderScanBtn" class="primary" type="button">두 시장 주도주 탐색</button><select id="leaderMarket"><option value="ALL">한국 + 미국</option><option value="KR">한국</option><option value="US">미국</option></select><select id="leaderLimit"><option value="12">시장별 최대 12개 분석</option><option value="24">시장별 최대 24개 분석</option></select></div>
+      <p class="quality-note">추세·돌파·실적은 공통 원리, 위험·유동성·급등 기준은 시장별 적용. <b>전략 임계값은 검증 전 가정이며 점수는 수익확률이 아닙니다.</b> 전체시장 상대강도·공식 위험·동시간대 거래량이 미확인되면 ‘검증 미완료’로 표시합니다. 국내 NXT와 미국 연장거래 시세는 미지원.</p>
+      <div id="leaderStatus" class="status compact">주도주 탐색을 누르면 현재 후보군을 분석합니다.</div><div id="leaderSummary" class="report-summary"></div><div id="leaderList"></div>
+    </section>
+
     <section class="auto-report card" id="autoReportSection">
-      <div class="section-title-row"><div><b>📑 오늘의 자동 종목 리포트 · 국내/국외 종합판</b><span>한국과 미국을 각각 선별한 뒤 시장별 리포트와 전체 요약을 한 화면에서 비교합니다</span></div></div>
-      <div id="reportMarketNow" class="market-now-strip"></div>
+      <div class="section-title-row"><div><b>📑 오늘의 자동 종목 리포트</b><span>급등주 · V78 매수검토 후보 · 관심종목을 한 번에 모아 15개 분석 관점을 자동 리포트로 정리합니다</span></div></div>
       <div class="report-controls">
-        <button id="autoReportBtn" class="primary" type="button">국내·국외 리포트 자동 생성</button>
+        <button id="autoReportBtn" class="primary" type="button">오늘 리포트 자동 생성</button>
         <label><input id="reportIncludeSurge" type="checkbox" checked /> 급등주 포함</label>
         <label><input id="reportIncludeRecommend" type="checkbox" checked /> V78 후보 포함</label>
         <label><input id="reportIncludeWatch" type="checkbox" checked /> 관심주 포함</label>
-        <select id="reportCount" aria-label="시장별 리포트 종목 수"><option value="3">시장별 핵심 3종목</option><option value="4" selected>시장별 핵심 4종목</option><option value="5">시장별 핵심 5종목</option><option value="6">시장별 핵심 6종목</option></select>
+        <select id="reportCount" aria-label="리포트 종목 수"><option value="4" selected>시장별 4종목</option><option value="6">시장별 6종목</option><option value="8">시장별 8종목</option></select>
       </div>
-      <div id="autoReportStatus" class="status compact">한국·미국을 각각 선별합니다. 열린 시장은 현재장 기준, 닫힌 시장은 참고용으로 계속 표시합니다.</div>
-      <div id="autoReportSummary" class="report-summary report-summary-v13"></div>
-      <div id="autoReportList" class="auto-report-market-list"></div>
-      <p class="quality-note">각 시장은 독립적으로 후보를 선별합니다. 장이 닫혀 있어도 후보를 숨기지 않고 <b>참고용</b>으로 남기며, 실제 진입 판단은 해당 시장 정규장 개장 후 가격·거래량·갭을 다시 확인해야 합니다. 검토점수는 수익확률이 아니고 주문은 자동 실행하지 않습니다.</p>
+      <div id="autoReportStatus" class="status compact">최신 분석이나 급등주 검색을 실행하면 리포트도 자동으로 갱신됩니다. 바로 만들려면 ‘오늘 리포트 자동 생성’을 누르세요.</div>
+      <div id="autoReportSummary" class="report-summary"></div>
+      <div id="autoReportList" class="auto-report-list"></div>
+      <p class="quality-note">리포트는 기술지표·거래량·손익비·실적·최근 뉴스 제목을 자동 결합한 <b>매수 검토용 정보</b>입니다. 급등 자체를 매수 근거로 쓰지 않으며, 데이터가 없으면 ‘확인 불가’로 표시합니다. 주문은 자동 실행하지 않습니다.</p>
     </section>
 
     <section class="prompt-center card" id="promptCenterSection">
-      <div class="section-title-row"><div><b>🧠 기업 15관점 자동 분석</b><span>기업명을 입력하면 15개 관점에 즉시 반영되고, 선택/Enter/버튼으로 해당 기업의 자동 리포트를 생성합니다.</span></div></div>
-      <div class="prompt-tools prompt-tools-v2">
-        <div class="symbol-picker prompt-company-picker">
-          <input id="promptCompany" type="text" autocomplete="off" placeholder="기업명/종목코드 (예: 삼성전자, NVDA)" />
-          <div id="promptCompanySuggestions" class="symbol-suggestions" hidden></div>
-        </div>
-        <select id="promptMarket" aria-label="기업 분석 시장"><option value="AUTO" selected>시장 자동</option><option value="KR">국내</option><option value="US">미국</option><option value="ETF">국내 ETF</option></select>
-        <button id="promptAnalyzeBtn" class="primary" type="button">기업 자동 리포트 생성</button>
+      <div class="section-title-row"><div><b>🧠 주식 분석 ChatGPT 프롬프트 15</b><span>자동 리포트가 이 15개 관점을 내부적으로 반영합니다. 원문 질문이 필요할 때만 직접 복사해 사용하세요</span></div></div>
+      <div class="prompt-tools">
+        <input id="promptCompany" type="text" placeholder="기업명/종목명 (예: 삼성전자)" />
+        <select id="promptMarket"><option value="AUTO">자동 시장 판별</option><option value="KR">한국</option><option value="US">미국</option></select><button id="promptReportBtn" class="primary" type="button">기업 자동 리포트 생성</button>
         <button id="promptUseSearchBtn" class="secondary" type="button">검색창 종목 가져오기</button>
         <button id="promptCopyAllBtn" class="ghost" type="button">15개 전체 복사</button>
       </div>
-      <div id="promptSelected" class="prompt-selected" hidden></div>
-      <div id="promptStatus" class="status compact">기업명을 입력하면 아래 15개 질문이 즉시 바뀝니다. Enter를 누르면 자동 리포트를 생성합니다.</div>
-      <div id="promptCompanyReport" class="prompt-company-report"></div>
-      <div class="prompt-subtitle"><b>15개 분석 질문</b><span>자동 리포트와 같은 관점의 원문입니다.</span></div>
+      <div id="promptStatus" class="status compact">기업명을 넣으면 15개 문구가 자동으로 바뀝니다.</div>
+      <div id="directCompanyReport"></div>
+      <div id="promptCompanySuggestions" class="symbol-suggestions" hidden></div>
       <div id="promptGrid" class="prompt-grid"></div>
     </section>
 
@@ -281,7 +287,7 @@
     </section>
 
     <section class="performance-section card" id="feedbackSection">
-      <div class="section-title-row"><div><b>🧠 V78.13.0 시장확산·적응형 후보·성과 피드백 엔진</b><span>D+5 실제 관찰결과를 전략·시장국면·추천유형별로 분해하고 추정확률의 보정오차를 확인합니다</span></div></div>
+      <div class="section-title-row"><div><b>🧠 V78.15.0 시장확산·적응형 후보·성과 피드백 엔진</b><span>D+5 실제 관찰결과를 전략·시장국면·추천유형별로 분해하고 추정확률의 보정오차를 확인합니다</span></div></div>
       <div id="feedbackEngine"><div class="quality-empty">D+5 완료 기록이 쌓이면 자동 분석합니다.</div></div>
       <p class="quality-note">※ 브라우저 로컬 기록 기반 감사 기능입니다. 미래 성과를 보장하거나 자동으로 공격성을 높이지 않습니다.</p>
     </section>
@@ -389,7 +395,9 @@
       <details class="detail"><summary>숫자·지표 상세보기</summary><div class="detail-grid"></div><div class="reason"></div><div class="links"></div></details>
     </article>
   </template>
-  <script>window.V709_CONFIG = { pinRequired: {{ 'true' if pin_required else 'false' }}, version: {{ version|tojson }} };</script>
+  <script>window.V709_CONFIG = { workflow: true, pinRequired: {{ 'true' if pin_required else 'false' }}, version: {{ version|tojson }} };</script>
   <script src="/static/app.js?v={{ version }}"></script>
+  <script src="/static/market_leader.js?v={{ version }}"></script>
+  <script src="/static/workbench.js?v={{ version }}"></script>
 </body>
 </html>

@@ -1019,65 +1019,39 @@ def build_attention_signal(close, high20, rvol, trading_value_krw, recent5, bb_b
 
 
 def classify_news_quality(title: str):
-    """Headline-only taxonomy with phrase precedence.
-
-    It is intentionally conservative: a headline is *not* treated as verified causation.
-    Phrase rules run first so strings such as ``계약 해지`` are not accidentally scored
-    positive merely because they contain ``계약``.
-    """
-    t = re.sub(r'\s+', ' ', str(title or '').lower()).strip()
-    positive_phrases = {
-        '적자 축소': 3, '적자폭 축소': 3, '흑자 전환': 4, '사상 최대': 3,
-        '실적 개선': 3, '매출 증가': 2, '영업이익 증가': 3, '가이던스 상향': 4,
-        'guidance raised': 4, 'raises guidance': 4, 'earnings beat': 3, 'beats estimates': 3,
-        '수주 확대': 3, '신규 수주': 3, '공급 계약': 3, '기술 수출': 4,
-    }
-    risky_phrases = {
-        '계약 해지': -5, '계약 취소': -5, '수주 취소': -5, '공급 중단': -4,
-        '승인 실패': -5, '임상 실패': -5, '상장 폐지': -6, '상장폐지': -6,
-        '감사의견 거절': -6, '의견거절': -6, '실적 쇼크': -4, '가이던스 하향': -4,
-        'guidance cut': -4, 'cuts guidance': -4, 'offering priced': -3,
-    }
+    """Headline-only risk/positive taxonomy. It never treats a headline as verified causation."""
+    t = str(title or '').lower()
     positive = {
-        '수주': 3, '계약': 2, '공급': 2, '승인': 3, 'fda': 3, '흑자': 3, '증익': 2,
-        '파트너십': 2, 'partnership': 2, 'contract': 2, 'order': 2, 'approval': 3,
-        'beat': 2, 'launch': 1,
+        '수주': 3, '계약': 3, '공급': 2, '승인': 3, 'fda': 3, '흑자': 3, '증익': 2,
+        '실적 개선': 3, '매출 증가': 2, '파트너십': 2, 'partnership': 2, 'contract': 3,
+        'order': 2, 'approval': 3, 'guidance raised': 3, 'beat': 2, 'launch': 1,
     }
     risky = {
         '유상증자': -4, '증자': -2, 'cb': -3, '전환사채': -3, '소송': -3, '회계': -3,
-        '감사의견': -4, '횡령': -5, '배임': -5, '리콜': -3, '적자': -3,
+        '감사의견': -4, '상장폐지': -5, '횡령': -5, '배임': -5, '리콜': -3, '적자': -3,
         '하향': -2, 'downgrade': -2, 'offering': -3, 'dilution': -4, 'lawsuit': -3,
-        'investigation': -3, 'miss': -2, 'recall': -3,
+        'investigation': -3, 'miss': -2, 'guidance cut': -4, 'recall': -3,
     }
     score = 0
     tags = []
-    consumed = t
-    for k, v in positive_phrases.items():
-        if k in t:
-            score += v; tags.append(f'긍정:{k}'); consumed = consumed.replace(k, ' ')
-    for k, v in risky_phrases.items():
-        if k in t:
-            score += v; tags.append(f'주의:{k}'); consumed = consumed.replace(k, ' ')
-    def hit_keyword(text, key):
-        # English short tokens such as 'order'/'cb' use word boundaries to avoid
-        # accidental hits inside unrelated words (e.g. border, cboe). Korean terms
-        # are intentionally substring-matched because particles/endings can follow them.
-        if re.fullmatch(r'[a-z0-9 ]+', key):
-            return bool(re.search(r'(?<![a-z0-9])' + re.escape(key) + r'(?![a-z0-9])', text))
-        return key in text
+    adverse_contract = bool(re.search(r'계약\s*(해지|취소|파기)|contract\s+(termination|cancel|terminated)|fda\s+(reject|denial)', t))
+    loss_narrowing = bool(re.search(r'적자\s*(축소|감소)|loss(es)?\s+narrow', t))
+    if adverse_contract: score -= 5; tags.append('주의:계약해지/승인거절')
+    if loss_narrowing: score += 2; tags.append('참고:적자축소(흑자 아님)')
+    def contains(k):
+        return bool(re.search(r'(?<![a-z])'+re.escape(k)+r'(?![a-z])',t)) if re.fullmatch(r'[a-z ]+',k) else k in t
     for k, v in positive.items():
-        if hit_keyword(consumed, k):
+        if contains(k) and not (adverse_contract and k in {'계약','contract','승인','fda','approval'}):
             score += v; tags.append(f'긍정:{k}')
     for k, v in risky.items():
-        if hit_keyword(consumed, k):
+        if contains(k) and not (loss_narrowing and k=='적자'):
             score += v; tags.append(f'주의:{k}')
-    score = int(max(-10, min(10, score)))
     if score >= 4: label = '🟢 긍정 이슈 우세'
     elif score <= -4: label = '🔴 위험 이슈 주의'
     elif score > 0: label = '🟡 긍정 키워드 일부'
     elif score < 0: label = '🟠 위험 키워드 일부'
     else: label = '⚪ 중립/분류 어려움'
-    return score, label, tags[:5]
+    return score, label, tags[:4]
 
 
 def _walk_dicts(obj):
@@ -1115,63 +1089,24 @@ def _naver_kr_news(code, limit=6):
     return out
 
 
-def _published_age_hours(value):
-    if value in (None, ''):
-        return None
-    try:
-        if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
-            num = float(value)
-            # Provider timestamps are usually seconds, but accept millisecond epochs too.
-            ts = pd.to_datetime(num, unit=('ms' if abs(num) >= 100_000_000_000 else 's'), utc=True)
-        else:
-            ts = pd.to_datetime(value, utc=True, errors='coerce')
-        if pd.isna(ts):
-            return None
-        return max(0.0, float((pd.Timestamp.now(tz='UTC') - ts).total_seconds() / 3600.0))
-    except Exception:
-        return None
-
-
 def _summarize_news(items, symbol, source):
-    total_score = 0.0; raw_score = 0; pos_count = risk_count = 0
-    recent24 = recent72 = 0; ages = []
-    clean = []
-    seen = set()
+    total_score = 0; pos_count = risk_count = 0
     for it in items:
-        title = str(it.get('title') or '').strip()
-        if not title or title in seen:
-            continue
-        seen.add(title)
-        score, quality, tags = classify_news_quality(title)
-        age = _published_age_hours(it.get('published'))
-        if age is None: weight = 0.55
-        elif age <= 24: weight = 1.0; recent24 += 1; recent72 += 1; ages.append(age)
-        elif age <= 72: weight = 0.72; recent72 += 1; ages.append(age)
-        elif age <= 168: weight = 0.40; ages.append(age)
-        else: weight = 0.18; ages.append(age)
-        weighted = score * weight
-        row = dict(it)
-        row.update({'quality_score': score, 'quality_label': quality, 'tags': tags,
-                    'age_hours': None if age is None else round(age, 1),
-                    'recency_weight': round(weight, 2)})
-        clean.append(row)
-        raw_score += score; total_score += weighted
+        score, quality, tags = classify_news_quality(it['title'])
+        it.update({'quality_score': score, 'quality_label': quality, 'tags': tags})
+        total_score += score
         if score > 0: pos_count += 1
         if score < 0: risk_count += 1
-    score_for_label = total_score
-    if score_for_label >= 4: overall = '🟢 최근 이슈 긍정 우세'
-    elif score_for_label <= -4: overall = '🔴 최근 이슈 위험 우세'
+    if total_score >= 5: overall = '🟢 최근 이슈 긍정 우세'
+    elif total_score <= -5: overall = '🔴 최근 이슈 위험 우세'
     elif risk_count and pos_count: overall = '🟡 호재·악재 혼재'
     elif pos_count: overall = '🟡 긍정 이슈 일부'
     elif risk_count: overall = '🟠 위험 이슈 일부'
     else: overall = '⚪ 중립 이슈'
-    latest_age = min(ages) if ages else None
-    return {'symbol': symbol, 'items': clean, 'count': len(clean), 'keyword_hits': pos_count + risk_count,
-            'positive_count': pos_count, 'risk_count': risk_count, 'news_score': raw_score,
-            'news_score_weighted': round(total_score, 2), 'news_label': overall, 'source': source,
-            'recent_24h_count': recent24, 'recent_72h_count': recent72,
-            'latest_age_hours': None if latest_age is None else round(latest_age, 1),
-            'error': None, 'note': '뉴스 제목 키워드와 게시시각으로 가중한 보조지표이며 기사 사실관계·주가 영향의 인과를 확정하지 않습니다.'}
+    return {'symbol': symbol, 'items': items, 'count': len(items), 'keyword_hits': pos_count + risk_count,
+            'positive_count': pos_count, 'risk_count': risk_count, 'news_score': total_score,
+            'news_label': overall, 'source': source, 'error': None,
+            'note': '제목 키워드 분류이며 기사 사실관계·영향을 확정하지 않습니다.'}
 
 
 def fetch_recent_issues(code: str, market: str, limit: int = 6):
@@ -1188,6 +1123,8 @@ def fetch_recent_issues(code: str, market: str, limit: int = 6):
         try:
             raw = yf.Ticker(symbol).news or []
             items = []
+            total_score = 0
+            pos_count = risk_count = 0
             for n in raw[:max(limit*2, 10)]:
                 if not isinstance(n, dict):
                     continue
@@ -1202,16 +1139,30 @@ def fetch_recent_issues(code: str, market: str, limit: int = 6):
                 published = c.get('pubDate') or c.get('displayTime') or n.get('providerPublishTime')
                 if not title:
                     continue
-                items.append({'title': str(title), 'publisher': str(publisher), 'link': link, 'published': published})
+                score, quality, tags = classify_news_quality(title)
+                total_score += score
+                if score > 0: pos_count += 1
+                if score < 0: risk_count += 1
+                items.append({'title': str(title), 'publisher': str(publisher), 'link': link, 'published': published,
+                              'quality_score': score, 'quality_label': quality, 'tags': tags})
                 if len(items) >= limit:
                     break
             if items:
-                return _summarize_news(items, symbol, 'Yahoo Finance')
+                if total_score >= 5: overall = '🟢 최근 이슈 긍정 우세'
+                elif total_score <= -5: overall = '🔴 최근 이슈 위험 우세'
+                elif risk_count and pos_count: overall = '🟡 호재·악재 혼재'
+                elif pos_count: overall = '🟡 긍정 이슈 일부'
+                elif risk_count: overall = '🟠 위험 이슈 일부'
+                else: overall = '⚪ 중립 이슈'
+                return {'symbol': symbol, 'items': items, 'count': len(items), 'keyword_hits': pos_count+risk_count,
+                        'positive_count': pos_count, 'risk_count': risk_count, 'news_score': total_score,
+                        'news_label': overall, 'source': 'Yahoo Finance', 'error': None,
+                        'note': '제목 키워드 분류이며 기사 사실관계·영향을 확정하지 않습니다.'}
         except Exception as e:
             last_error = str(e)
     return {'symbol': code, 'items': [], 'count': 0, 'keyword_hits': 0, 'positive_count':0, 'risk_count':0,
-            'news_score':0, 'news_score_weighted':0, 'news_label':'최근 이슈 데이터 없음', 'source': 'Yahoo Finance',
-            'recent_24h_count':0, 'recent_72h_count':0, 'latest_age_hours':None, 'note':'제목 기반 분류', 'error': ('최근 이슈 데이터 없음' + (f': {last_error[:100]}' if last_error else ''))}
+            'news_score':0, 'news_label':'최근 이슈 데이터 없음', 'source': 'Yahoo Finance',
+            'note':'제목 기반 분류', 'error': ('최근 이슈 데이터 없음' + (f': {last_error[:100]}' if last_error else ''))}
 
 def build_flow_proxy(df):
     """Price-volume accumulation proxy. This is NOT foreign/institutional investor flow."""
@@ -1725,61 +1676,27 @@ def build_held_action(held_price, held_qty, close_krw, momentum, rsi, grade, ma2
 
 
 def build_fundamental_outlook(out):
-    """Fundamental quality score based only on fields actually returned by the provider.
-
-    The score is deliberately sector-agnostic and therefore avoids treating a single absolute
-    PER cutoff as universally "cheap". Missing fields do not receive invented values; coverage
-    is reported separately so the UI can lower confidence when evidence is sparse.
-    """
     score = 50.0
     reasons = []
     rg, eg, om = out.get('revenue_growth'), out.get('earnings_growth'), out.get('operating_margin')
-    fcf, ocf = out.get('free_cashflow'), out.get('operating_cashflow')
-    de, cr = out.get('debt_to_equity'), out.get('current_ratio')
     pe = out.get('trailing_pe')
     if rg is not None:
-        if rg > 0.15: score += 12; reasons.append(f'매출 성장률 {rg*100:.1f}%')
-        elif rg > 0.05: score += 6; reasons.append(f'매출 성장률 {rg*100:.1f}%')
-        elif rg < -0.05: score -= 10; reasons.append(f'매출 역성장 {rg*100:.1f}%')
+        if rg > 0.10: score += 12; reasons.append(f'매출 성장률 {rg*100:.1f}%')
+        elif rg < 0: score -= 10; reasons.append(f'매출 역성장 {rg*100:.1f}%')
     if eg is not None:
-        if eg > 0.15: score += 12; reasons.append(f'이익 성장률 {eg*100:.1f}%')
-        elif eg > 0.05: score += 6; reasons.append(f'이익 성장률 {eg*100:.1f}%')
-        elif eg < -0.05: score -= 12; reasons.append(f'이익 감소 {eg*100:.1f}%')
+        if eg > 0.10: score += 12; reasons.append(f'이익 성장률 {eg*100:.1f}%')
+        elif eg < 0: score -= 12; reasons.append(f'이익 감소 {eg*100:.1f}%')
     if om is not None:
-        if om > 0.15: score += 8; reasons.append(f'영업이익률 {om*100:.1f}%')
-        elif om > 0.05: score += 3
-        elif om < 0: score -= 14; reasons.append('영업적자 구간')
-    if fcf is not None:
-        if fcf > 0: score += 6; reasons.append('잉여현금흐름 양호')
-        elif fcf < 0: score -= 6; reasons.append('잉여현금흐름 음수')
-    elif ocf is not None:
-        if ocf > 0: score += 4; reasons.append('영업현금흐름 양호')
-        elif ocf < 0: score -= 5; reasons.append('영업현금흐름 음수')
-    if de is not None:
-        # Yahoo debtToEquity is normally expressed as a percentage (100 ~= debt/equity 1.0x).
-        if de > 250: score -= 8; reasons.append(f'부채비율 지표 높음 {de:.0f}')
-        elif 0 <= de < 80: score += 3
-    if cr is not None:
-        if cr < 0.8: score -= 5; reasons.append(f'유동비율 지표 낮음 {cr:.2f}')
-        elif cr >= 1.5: score += 2
-    if pe is not None and pe > 100:
-        score -= 4; reasons.append(f'고PER {pe:.1f}')
-    coverage_keys = ('revenue','revenue_growth','net_income','earnings_growth','operating_margin',
-                     'trailing_pe','price_to_book','enterprise_to_ebitda','total_debt','total_cash',
-                     'operating_cashflow','free_cashflow','debt_to_equity','current_ratio')
-    coverage_count = sum(out.get(k) is not None for k in coverage_keys)
-    coverage_pct = round(coverage_count / len(coverage_keys) * 100, 1)
+        if om > 0.15: score += 10; reasons.append(f'영업이익률 {om*100:.1f}%')
+        elif om < 0: score -= 12; reasons.append('영업적자 구간')
+    if pe is not None:
+        if 0 < pe < 35: score += 5; reasons.append(f'PER {pe:.1f}')
+        elif pe > 80: score -= 5; reasons.append(f'고PER {pe:.1f}')
     score = max(0.0, min(100.0, score))
-    if coverage_count < 3:
-        label='⚪ 실적 데이터 부족'
-    elif score >= 70:
-        label='🟢 실적·재무 흐름 긍정'
-    elif score >= 50:
-        label='🟡 실적 중립·추가 확인'
-    else:
-        label='🔴 실적·재무 주의'
-    return round(score,1), label, reasons[:6], coverage_count, coverage_pct
-
+    if score >= 70: label='🟢 실적 기반 장기 긍정'
+    elif score >= 52: label='🟡 실적 중립·확인 필요'
+    else: label='🔴 실적 기반 장기 주의'
+    return round(score,1), label, reasons[:4]
 
 def fetch_fundamentals(code: str, market: str):
     """Best-effort fundamentals. Returns nulls instead of inventing values."""
@@ -1801,29 +1718,15 @@ def fetch_fundamentals(code: str, market: str):
                 'earnings_growth': num('earningsGrowth'),
                 'operating_margin': num('operatingMargins'),
                 'profit_margin': num('profitMargins'),
-                'gross_margin': num('grossMargins'),
                 'trailing_pe': num('trailingPE'),
                 'forward_pe': num('forwardPE'),
-                'price_to_book': num('priceToBook'),
-                'enterprise_to_ebitda': num('enterpriseToEbitda'),
                 'market_cap': num('marketCap'),
-                'enterprise_value': num('enterpriseValue'),
-                'total_debt': num('totalDebt'),
-                'total_cash': num('totalCash'),
-                'operating_cashflow': num('operatingCashflow'),
-                'free_cashflow': num('freeCashflow'),
-                'debt_to_equity': num('debtToEquity'),
-                'current_ratio': num('currentRatio'),
-                'quick_ratio': num('quickRatio'),
-                'return_on_equity': num('returnOnEquity'),
-                'beta': num('beta'),
-                'dividend_yield': num('dividendYield'),
                 'fifty_two_week_change': num('52WeekChange'),
                 'currency': info.get('currency'),
                 'earnings_timestamp': info.get('earningsTimestamp') or info.get('earningsTimestampStart'),
                 'source': 'Yahoo Finance',
             }
-            # If quoteSummary gives almost no useful fields, try the latest quarterly statement.
+            # If quoteSummary gives almost no useful fields, try quarterly income statement.
             if out['revenue'] is None and out['net_income'] is None:
                 try:
                     qf = t.quarterly_financials
@@ -1841,18 +1744,13 @@ def fetch_fundamentals(code: str, market: str):
                                     break
                 except Exception:
                     pass
-            useful = ('revenue','net_income','trailing_pe','market_cap','operating_margin','free_cashflow','total_debt')
-            if any(out.get(k) is not None for k in useful):
-                fs, fl, fr, coverage_count, coverage_pct = build_fundamental_outlook(out)
+            if any(out.get(k) is not None for k in ('revenue','net_income','trailing_pe','market_cap','operating_margin')):
+                fs, fl, fr = build_fundamental_outlook(out)
                 out['outlook_score'] = fs
                 out['outlook_label'] = fl
                 out['outlook_reasons'] = fr
-                out['coverage_count'] = coverage_count
-                out['coverage_pct'] = coverage_pct
-                out['quality_confirmed'] = bool(coverage_count >= 5 and fs >= 70 and
-                                                (out.get('operating_margin') is None or out.get('operating_margin') > 0) and
-                                                (out.get('free_cashflow') is None or out.get('free_cashflow') >= 0))
-                out['quality_label'] = '💎 실적·재무 확인 양호' if out['quality_confirmed'] else fl
+                out['quality_confirmed'] = bool(fs >= 70 and (out.get('operating_margin') is None or out.get('operating_margin') > 0) and (out.get('earnings_growth') is None or out.get('earnings_growth') >= 0))
+                out['quality_label'] = '💎 실적확인 우량' if out['quality_confirmed'] else '실적 확인상 우량 확정 아님'
                 ts=out.get('earnings_timestamp')
                 out['earnings_date']=None; out['earnings_risk']=None
                 if ts:
@@ -1870,15 +1768,10 @@ def fetch_fundamentals(code: str, market: str):
             continue
     return {
         'symbol': code, 'revenue': None, 'revenue_growth': None, 'net_income': None,
-        'earnings_growth': None, 'operating_margin': None, 'profit_margin': None, 'gross_margin':None,
-        'trailing_pe': None, 'forward_pe': None, 'price_to_book':None, 'enterprise_to_ebitda':None,
-        'market_cap': None, 'enterprise_value':None, 'total_debt':None, 'total_cash':None,
-        'operating_cashflow':None, 'free_cashflow':None, 'debt_to_equity':None, 'current_ratio':None,
-        'quick_ratio':None, 'return_on_equity':None, 'beta':None, 'dividend_yield':None,
+        'earnings_growth': None, 'operating_margin': None, 'profit_margin': None,
+        'trailing_pe': None, 'forward_pe': None, 'market_cap': None,
         'fifty_two_week_change': None, 'currency': None, 'source': 'Yahoo Finance',
-        'outlook_score': None, 'outlook_label': '실적 데이터 부족', 'outlook_reasons': [],
-        'coverage_count':0, 'coverage_pct':0.0, 'quality_confirmed': False, 'quality_label':'실적 데이터 부족',
-        'earnings_timestamp':None, 'earnings_date':None, 'earnings_risk':None,
+        'outlook_score': None, 'outlook_label': '실적 데이터 부족', 'outlook_reasons': [], 'quality_confirmed': False, 'quality_label':'실적 데이터 부족', 'earnings_timestamp':None, 'earnings_date':None, 'earnings_risk':None,
         'error': ('실적 데이터 수신 실패' + (f': {last_error[:100]}' if last_error else ''))
     }
 
@@ -2270,6 +2163,10 @@ def analyze_one(code, info, market, settings, fx, market_state):
             'atr_pct': round(atr_pct, 2),
             'rvol': round(rvol, 2),
             'rvol_raw': round(rvol_raw, 2),
+            'rvol_method': 'linear_pace_estimate' if session_progress < 1 else 'daily',
+            'rvol_note': '시간비례 추정값: 동시간대 과거거래량 비교가 아님' if session_progress < 1 else '일봉 거래량 비교',
+            'price_as_of': str(df.index[-1]),
+            'quote_timestamp_verified': False,
             'session_progress_pct': round(session_progress * 100, 1),
             'rsi': None if rsi is None else round(rsi, 1),
             'gap_pct': round(gap_pct, 2),

@@ -13,13 +13,17 @@ from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, render_template, request, g
 import re
 import requests
-import yfinance as yf
 from lxml import html as lxml_html
 from state_store import StateStore, StorageUnavailable
 from engine import analyze, analyze_search, search_instruments, fetch_fundamentals, fetch_recent_issues
 import market_calendar
+import engine
+import market_discovery
+import leader_service
+from leader_engine import replay, validate_price_strategy, PROFILES
+from workbench import Workbench, BusyError, build_runner
 
-APP_VERSION = 'V78.13.0'
+APP_VERSION = 'V78.15.0'
 app = Flask(__name__)
 
 _cache_lock = threading.Lock()
@@ -28,10 +32,7 @@ _last_request_by_ip = {}
 _fund_cache = {}
 _issue_cache = {}
 _surge_cache = {}
-_search_cache = {}
-_extra_cache_lock = threading.Lock()
 CACHE_TTL = max(0, int(os.environ.get('CACHE_TTL_SECONDS', '120')))
-SEARCH_CACHE_TTL = max(0, int(os.environ.get('SEARCH_CACHE_TTL_SECONDS', '90')))
 MIN_REQUEST_GAP = max(0.0, float(os.environ.get('MIN_REQUEST_GAP_SECONDS', '2')))
 APP_PIN = os.environ.get('APP_PIN', '').strip()
 
@@ -45,7 +46,7 @@ try:
         _f.write('ok')
     os.remove(_probe)
 except OSError:
-    # V78.12.0: render.yaml sets DATA_DIR=/var/data, but the free plan has no disk and the
+    # V78.11.0: render.yaml sets DATA_DIR=/var/data, but the free plan has no disk and the
     # directory may not be writable.  Crashing at import would take the whole app down, so fall
     # back to the app folder (PostgreSQL remains the durable store).
     DATA_DIR = _DEFAULT_DATA_DIR
@@ -136,7 +137,6 @@ def _password_hash(password, salt_hex, iterations=180000):
 _login_failures = {}
 _LOGIN_WINDOW = 600
 _LOGIN_MAX_FAILURES = 8
-PASSWORD_ITERATIONS = 210000
 
 
 def _client_ip():
@@ -224,9 +224,6 @@ def _account_auth():
     if not hmac.compare_digest(actual, expected):
         _record_login_failure(account_id)
         return None, '개인 계정 비밀번호가 올바르지 않습니다.'
-    # A valid login resets this IP/account failure bucket instead of carrying old failures
-    # forward until the full 10-minute window expires.
-    _login_failures.pop((_client_ip(), account_id), None)
     g.account_id = account_id
     g.account_auth_via = 'password'
     return _owner_for(account_id), None
@@ -301,19 +298,17 @@ def _storage_unavailable(exc):
                     'code': 'STORAGE_UNAVAILABLE', 'version': APP_VERSION}), 503
 
 
+@app.after_request
+def shell_cache_headers(response):
+    if request.path in {'/','/static/app.js','/static/app.css','/static/sw.js','/static/manifest.json','/static/market_leader.js','/static/workbench.js'}:
+        response.headers['Cache-Control']='no-cache, must-revalidate'
+    if request.path.startswith('/api/'):response.headers['Cache-Control']='no-store'
+    return response
+
+
 @app.get('/')
 def home():
     return render_template('index.html', version=APP_VERSION, pin_required=bool(APP_PIN))
-
-
-@app.after_request
-def _shell_cache_headers(response):
-    # V78.13.0: PWA shell must revalidate on every deploy so old app.js does not linger.
-    if request.path in ('/', '/static/app.js', '/static/sw.js', '/static/manifest.json'):
-        response.headers['Cache-Control'] = 'no-cache, max-age=0, must-revalidate'
-        response.headers['Pragma'] = 'no-cache'
-        response.headers['Expires'] = '0'
-    return response
 
 
 @app.get('/health')
@@ -386,7 +381,7 @@ def api_analyze():
         return jsonify({'ok': True, **cached['data'], 'cache_hit': True, 'generated_at': cached['generated_at'],
                         'version': APP_VERSION, 'sessions': _market_sessions()})
 
-    # V78.12.0: serve cache before rate limiting (cheap), and coalesce identical in-flight
+    # V78.11.0: serve cache before rate limiting (cheap), and coalesce identical in-flight
     # requests (startup analysis + auto report) into one computation.
     cached = _cached_analysis(key)
     if cached:
@@ -447,436 +442,219 @@ def api_search():
         settings = _validated_settings(payload)
     except ValueError as e:
         return jsonify({'ok': False, 'error': str(e), 'code': 'INVALID_SETTINGS'}), 400
-    cache_key = hashlib.sha256((query.upper() + '|' + market_hint + '|' + _payload_hash(settings)).encode('utf-8')).hexdigest()
-    now = time.time()
-    if SEARCH_CACHE_TTL:
-        with _cache_lock:
-            cached = _search_cache.get(cache_key)
-            if cached and now - cached['ts'] <= SEARCH_CACHE_TTL:
-                return jsonify({'ok': True, **cached['data'], 'cache_hit': True,
-                                'generated_at': cached['generated_at'], 'version': APP_VERSION,
-                                'sessions': _market_sessions()})
     try:
         data = analyze_search(query, settings, market_hint=market_hint)
-        generated_at = _now_iso()
-        if SEARCH_CACHE_TTL:
-            with _cache_lock:
-                _search_cache[cache_key] = {'ts': now, 'data': data, 'generated_at': generated_at}
-                if len(_search_cache) > 180:
-                    for k, _ in sorted(_search_cache.items(), key=lambda kv: kv[1]['ts'])[:40]:
-                        _search_cache.pop(k, None)
-        return jsonify({'ok': True, **data, 'cache_hit': False, 'generated_at': generated_at,
-                        'version': APP_VERSION, 'sessions': _market_sessions()})
+        return jsonify({'ok': True, **data, 'generated_at': _now_iso(), 'version': APP_VERSION, 'sessions': _market_sessions()})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)[:300], 'version': APP_VERSION}), 500
 
 
 
-def _to_number(text, default=0.0):
-    raw = str(text or '').replace(',', '').replace('%', '').replace('+', '').replace('−', '-').replace('▲','').replace('▼','').strip()
-    try:
-        return float(raw)
-    except (TypeError, ValueError):
-        return default
-
-
-def _find_stock_rows(payload):
-    """Best-effort extractor for Naver mobile JSON list responses.
-
-    Naver's public mobile payload keys have changed over time.  Prefer a list whose
-    rows look like stocks instead of binding the app to one undocumented key.
-    """
-    candidates = []
-    def walk(v, depth=0):
-        if depth > 5:
-            return
-        if isinstance(v, list):
-            if v and isinstance(v[0], dict):
-                score = sum(1 for row in v[:5] if any(k in row for k in (
-                    'itemCode','stockCode','symbolCode','reutersCode','stockName','name','closePrice','currentPrice','fluctuationsRatio'
-                )))
-                if score:
-                    candidates.append((score, v))
-            for x in v[:5]:
-                if isinstance(x, (dict, list)):
-                    walk(x, depth + 1)
-        elif isinstance(v, dict):
-            for x in v.values():
-                if isinstance(x, (dict, list)):
-                    walk(x, depth + 1)
-    walk(payload)
-    if not candidates:
-        return []
-    candidates.sort(key=lambda z: (z[0], len(z[1])), reverse=True)
-    return candidates[0][1]
-
-
-def _fetch_naver_mobile_risers(category: str, limit: int = 60):
-    """Structured Naver mobile top-risers feed, with tolerant field parsing."""
-    category = 'KOSDAQ' if str(category).upper() == 'KOSDAQ' else 'KOSPI'
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/123 Safari/537.36',
-        'Referer': 'https://m.stock.naver.com/'
-    }
-    urls = [
-        'https://m.stock.naver.com/front-api/stock/domestic/stockList',
-        'https://m.stock.naver.com/api/stock/domestic/stockList',
-    ]
-    last_error = None
-    for url in urls:
-        try:
-            resp = requests.get(url, params={'sortType':'up','category':category,'page':1,'pageSize':max(30,min(int(limit),100))}, headers=headers, timeout=8)
-            resp.raise_for_status()
-            data = resp.json()
-            rows = _find_stock_rows(data)
-            out = []
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                code = str(row.get('itemCode') or row.get('stockCode') or row.get('symbolCode') or row.get('reutersCode') or '').strip().upper()
-                m = re.search(r'(\d{6})', code)
-                code = m.group(1) if m else code
-                if not re.fullmatch(r'\d{6}', code):
-                    continue
-                name = str(row.get('stockName') or row.get('name') or row.get('itemName') or row.get('shortName') or code).strip()
-                price = int(_to_number(row.get('closePrice') or row.get('currentPrice') or row.get('price'), 0))
-                change_pct = _to_number(row.get('fluctuationsRatio') or row.get('changeRate') or row.get('change_pct'), 0)
-                volume = int(_to_number(row.get('accumulatedTradingVolume') or row.get('tradingVolume') or row.get('volume'), 0))
-                turnover = int(_to_number(row.get('accumulatedTradingValue') or row.get('tradingValue') or row.get('turnover'), 0))
-                if turnover <= 0 and price > 0 and volume > 0:
-                    turnover = int(price * volume)
-                traded_at = str(row.get('localTradedAt') or row.get('lastUpdatedAt') or row.get('tradeTime') or '')
-                out.append({
-                    'code': code, 'name': name or code, 'market': 'KR', 'region': 'KR',
-                    'exchange': category, 'price': price, 'currency': 'KRW',
-                    'change_pct': round(change_pct, 2), 'volume': volume,
-                    'turnover_krw': turnover, 'turnover_usd': 0,
-                    'traded_at': traded_at, 'source': 'Naver Finance Mobile JSON',
-                    'instrument_type': '주식',
-                })
-                if len(out) >= max(10, min(int(limit), 100)):
-                    break
-            if out:
-                return out
-            last_error = RuntimeError('Naver mobile JSON returned no stock rows')
-        except Exception as e:
-            last_error = e
-    if last_error:
-        raise last_error
-    return []
-
-
-def _fetch_naver_legacy_risers(sosok: int, limit: int = 40):
-    """Legacy HTML fallback for KOSPI/KOSDAQ risers.
-
-    Turnover is derived from price × volume.  The old build interpreted one of
-    Naver's order-book quantity columns as 거래대금, which could silently break filters.
-    """
-    url = f'https://finance.naver.com/sise/sise_rise.naver?sosok={int(sosok)}'
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/123 Safari/537.36',
-        'Referer': 'https://finance.naver.com/'
-    }
-    resp = requests.get(url, headers=headers, timeout=8)
-    resp.raise_for_status()
-    if not resp.encoding or str(resp.encoding).lower() in {'iso-8859-1', 'ascii'}:
-        resp.encoding = resp.apparent_encoding or 'euc-kr'
-    tree = lxml_html.fromstring(resp.text)
-    market_name = 'KOSPI' if int(sosok) == 0 else 'KOSDAQ'
-    out = []
-    for tr in tree.xpath('//table[contains(@class,"type_2")]//tr'):
-        anchors = tr.xpath('.//a[contains(@href,"code=")]')
-        if not anchors:
-            continue
-        a = anchors[0]
-        m = re.search(r'code=(\d{6})', a.get('href') or '')
-        if not m:
-            continue
-        code = m.group(1)
-        name = ' '.join(''.join(a.itertext()).split())
-        cells = [' '.join(''.join(td.itertext()).split()) for td in tr.xpath('./td')]
-        if len(cells) < 6:
-            continue
-        price = int(_to_number(cells[2], 0))
-        change_pct = _to_number(cells[4], 0)
-        volume = int(_to_number(cells[5], 0))
-        turnover = int(price * volume) if price > 0 and volume > 0 else 0
-        out.append({
-            'code': code, 'name': name or code, 'market': 'KR', 'region': 'KR',
-            'exchange': market_name, 'price': price, 'currency': 'KRW',
-            'change_pct': round(change_pct, 2), 'volume': volume,
-            'turnover_krw': turnover, 'turnover_usd': 0,
-            'traded_at': '', 'source': 'Naver Finance Legacy HTML', 'instrument_type': '주식',
-        })
-        if len(out) >= max(10, min(int(limit), 80)):
-            break
-    return out
-
-
-def _fetch_naver_risers(sosok: int, limit: int = 60):
-    category = 'KOSPI' if int(sosok) == 0 else 'KOSDAQ'
-    try:
-        rows = _fetch_naver_mobile_risers(category, limit)
-        if rows:
-            return rows
-    except Exception:
-        pass
-    return _fetch_naver_legacy_risers(sosok, limit)
-
-
-def _is_common_surge_candidate(name, market='KR', instrument_type=''):
-    """Exclude funds, preferreds and special-purpose securities from the default lane."""
-    n = re.sub(r'\s+', '', str(name or '')).upper()
-    typ = str(instrument_type or '').upper()
-    if not n:
-        return False
-    if str(market).upper() == 'US':
-        if typ and typ not in {'EQUITY','STOCK','주식'}:
-            return False
-        if any(tok in n for tok in ('ETF', 'ETN', 'WARRANT', 'RIGHT', 'DEPOSITARY', 'ACQUISITIONCORP', 'UNITS')):
-            return False
-        return True
-    if any(tok in n for tok in ('ETF', 'ETN', '스팩', 'SPAC', '인버스', '레버리지')):
-        return False
-    if re.search(r'(?:\d?우(?:B|C)?|우)$', n):
-        return False
-    return True
-
-
-def _yahoo_quote_num(row, *keys):
-    for key in keys:
-        v = row.get(key) if isinstance(row, dict) else None
-        if isinstance(v, dict):
-            v = v.get('raw', v.get('fmt'))
-        if v not in (None, ''):
-            n = _to_number(v, None)
-            if n is not None:
-                return n
-    return 0.0
-
-
-def _fetch_yahoo_us_risers(limit: int = 80):
-    """US all-cap gainers from Yahoo/yfinance.
-
-    Custom screen keeps small/mid caps eligible; predefined day_gainers is the fallback
-    if Yahoo changes the custom screener contract.
-    """
-    count = max(25, min(int(limit), 200))
-    errors = []
-    response = None
-    try:
-        from yfinance import EquityQuery
-        query = EquityQuery('and', [
-            EquityQuery('eq', ['region', 'us']),
-            EquityQuery('gt', ['percentchange', 2]),
-            EquityQuery('gt', ['intradayprice', 1]),
-            EquityQuery('gt', ['dayvolume', 20000]),
-        ])
-        response = yf.screen(query, size=count, sortField='percentchange', sortAsc=False)
-    except Exception as e:
-        errors.append(f'custom:{type(e).__name__}')
-    quotes = ((response or {}).get('quotes') or []) if isinstance(response, dict) else []
-    if not quotes:
-        try:
-            response = yf.screen('day_gainers', count=count)
-            quotes = ((response or {}).get('quotes') or []) if isinstance(response, dict) else []
-        except Exception as e:
-            errors.append(f'predefined:{type(e).__name__}')
-    if not quotes:
-        # Last fallback: Yahoo's predefined screener endpoint.  It may be unavailable on
-        # some hosts; failures are surfaced to the UI instead of returning a false empty list.
-        try:
-            u = 'https://query2.finance.yahoo.com/v1/finance/screener/predefined/saved'
-            r = requests.get(u, params={'formatted':'false','lang':'en-US','region':'US','scrIds':'day_gainers','count':count,'corsDomain':'finance.yahoo.com'}, headers={'User-Agent':'Mozilla/5.0'}, timeout=8)
-            r.raise_for_status()
-            root = r.json().get('finance', {}).get('result', [])
-            quotes = root[0].get('quotes', []) if root else []
-        except Exception as e:
-            errors.append(f'http:{type(e).__name__}')
-    if not quotes:
-        raise RuntimeError('Yahoo US gainers unavailable' + (f" ({', '.join(errors)})" if errors else ''))
-    out = []
-    for row in quotes:
-        if not isinstance(row, dict):
-            continue
-        symbol = str(row.get('symbol') or '').strip().upper()
-        if not symbol or len(symbol) > 12:
-            continue
-        name = str(row.get('shortName') or row.get('longName') or row.get('displayName') or symbol).strip()
-        exchange = str(row.get('fullExchangeName') or row.get('exchange') or '').strip().upper()
-        qtype = str(row.get('quoteType') or row.get('typeDisp') or 'EQUITY').strip().upper()
-        price = _yahoo_quote_num(row, 'regularMarketPrice', 'intradayprice')
-        change_pct = _yahoo_quote_num(row, 'regularMarketChangePercent', 'percentchange')
-        volume = int(_yahoo_quote_num(row, 'regularMarketVolume', 'dayvolume'))
-        turnover_usd = float(price * volume) if price > 0 and volume > 0 else 0.0
-        epoch = int(_yahoo_quote_num(row, 'regularMarketTime'))
-        traded_at = datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat() if epoch > 0 else ''
-        out.append({
-            'code': symbol, 'name': name or symbol, 'market': 'US', 'region': 'US',
-            'exchange': exchange or 'US', 'price': round(float(price), 4), 'currency': 'USD',
-            'change_pct': round(float(change_pct), 2), 'volume': volume,
-            'turnover_krw': 0, 'turnover_usd': round(turnover_usd, 2),
-            'market_cap_usd': _yahoo_quote_num(row, 'marketCap', 'intradaymarketcap'),
-            'traded_at': traded_at, 'source': 'Yahoo Finance Screener', 'instrument_type': qtype,
-        })
-    out.sort(key=lambda x: (x['change_pct'], x['turnover_usd']), reverse=True)
-    return out[:count]
-
-
-def _market_display_meta(market):
-    s = _market_session(market)
-    if s.get('open'):
-        mode, label, ref = 'LIVE', '정규장 기준', False
-    elif s.get('extended_open'):
-        mode, label, ref = 'EXTENDED_REFERENCE', f"{s.get('label','연장거래')} · 정규장 기준 참고", True
-    else:
-        mode, label, ref = 'REFERENCE', f"{s.get('label','휴장')} · 최근 정규장 참고", True
-    return {**s, 'display_mode': mode, 'display_label': label, 'reference_only': ref}
-
-
 @app.get('/api/surge-stocks')
 def api_surge_stocks():
     if not _authorized():
-        return jsonify({'ok': False, 'error': '접속 PIN이 올바르지 않습니다.', 'code': 'PIN_REQUIRED'}), 401
-    market = str(request.args.get('market', 'ALL')).upper()
-    if market not in {'ALL','KR','KOSPI','KOSDAQ','US','NASDAQ','NYSE'}:
-        market = 'ALL'
-    common_only = str(request.args.get('common_only', '1')).lower() not in {'0','false','no'}
+        return jsonify({'ok':False,'error':'접속 PIN이 올바르지 않습니다.'}),401
+    market=str(request.args.get('market','ALL')).upper()
+    if market not in {'ALL','KR','US','KOSPI','KOSDAQ'}:
+        return jsonify({'ok':False,'error':'지원 시장: KR/US/KOSPI/KOSDAQ/ALL'}),400
     try:
-        min_change = max(0.0, min(float(request.args.get('min_change', 5)), 1000))
-    except (TypeError, ValueError):
-        min_change = 5.0
+        change=float(request.args.get('min_change',5));kr=float(request.args.get('min_turnover_eok',10))*1e8
+        us=float(request.args.get('min_us_turnover_million',10))*1e6;limit=int(request.args.get('limit',30))
+        if not (0<=change<=500 and 0<=kr<=1e13 and 0<=us<=1e12 and 5<=limit<=60):raise ValueError()
+    except (ValueError,TypeError):return jsonify({'ok':False,'error':'검색 기준이 올바르지 않습니다.'}),400
+    common=request.args.get('common_only','1')!='0'
+    key=f'{market}:{change}:{kr}:{us}:{limit}:{common}'
+    with _cache_lock: hit=_surge_cache.get(key)
+    if hit and time.time()-hit['ts']<(10 if hit['data'].get('errors') else 45):
+        return jsonify({'ok':True,**hit['data'],'sessions':_market_sessions(),'cache_hit':True,'version':APP_VERSION})
+    data=market_discovery.discover(market,change,kr,us,limit,common)
+    if market in {'ALL','US'} and not any(r['market']=='US' for r in data['items']+data['near_items']) and any(er.get('source')=='US' for er in data['errors']):
+        # Reuse a bounded prior analysis for reference when the US screener is blocked.
+        # Its source/age is explicit and it never becomes a new surge buy candidate.
+        with _cache_lock: previous=list(_cache.values())
+        previous=max(previous,key=lambda x:x['ts'])['data'].get('results',[]) if previous else []
+        for r in previous:
+            if r.get('ok') and r.get('category')=='US' and float(r.get('current_day_pct') or 0)>0:
+                data['near_items'].append({'code':r['code'],'name':r['name'],'market':'US','price':r.get('price_native'),
+                    'volume':r.get('volume'),'change_pct':r.get('current_day_pct'),'turnover_native':float(r.get('price_native') or 0)*float(r.get('volume') or 0),
+                    'reference_only':True,'quote_time':None,'price_as_of':r.get('price_as_of'),
+                    'source':'기존 V78 미국 일봉 참고 (스크리너 제한·일부 종목)'})
+                if sum(x['market']=='US' for x in data['near_items'])>=5:break
+    with _cache_lock:
+        _surge_cache[key]={'ts':time.time(),'data':data}
+        if len(_surge_cache)>30:_surge_cache.pop(next(iter(_surge_cache)))
+    return jsonify({'ok':True,**data,'sessions':_market_sessions(),'cache_hit':False,'version':APP_VERSION})
+
+
+_LEADER_CACHE=engine._TTLCache(90,maxsize=32)
+_last_leader={}
+
+
+def _leader_seeds(market='ALL'):
+    with _cache_lock:
+        cached=list(_cache.values());radars=list(_surge_cache.values())
+    main=max(cached,key=lambda x:x['ts'])['data'].get('results',[]) if cached else []
+    radar=max(radars,key=lambda x:x['ts'])['data'].get('items',[]) if radars else []
+    seeds=[]
+    for m,curated in [('KR',engine.KR_CURATED),('US',engine.US_CURATED)]:
+        if market not in ('ALL',m):continue
+        choices=[
+          [{**r,'market':m,'sources':['V78 후보']} for r in main if r.get('ok') and r.get('category')==m],
+          [{**r,'sources':['급등주']} for r in radar if r['market']==m],
+          [{'code':c,'name':i.get('name',c),'market':m,'sources':['기본 탐색군']} for c,i in curated.items()]]
+        seen=set()
+        for n in range(max(map(len,choices),default=0)):
+            for group in choices:
+                if n>=len(group):continue
+                r=group[n]
+                if r['code'] not in seen:seen.add(r['code']);seeds.append(r)
+    return seeds
+
+
+@app.post('/api/leader-scan')
+def api_leader_scan():
+    if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
+    body=request.get_json(silent=True) or {}
+    market=str(body.get('market','ALL')).upper()
+    if market not in ('ALL','KR','US'):return jsonify({'ok':False,'error':'unsupported market'}),400
+    try:limit=int(body.get('limit',12))
+    except (TypeError,ValueError):return jsonify({'ok':False,'error':'invalid limit'}),400
+    if not 4<=limit<=24:return jsonify({'ok':False,'error':'limit must be 4..24 per market'}),400
+    seeds=_leader_seeds(market)
+    key=json.dumps([market,limit,[(r['market'],r['code'],r.get('quote_time')) for r in seeds]],sort_keys=True)
     try:
-        min_turnover_eok = max(0.0, min(float(request.args.get('min_turnover_eok', 10)), 100000))
-    except (TypeError, ValueError):
-        min_turnover_eok = 10.0
+        data=_LEADER_CACHE.get_or_set(key,lambda:leader_service.scan(seeds,limit),accept=lambda d:bool(d.get('items')))
+        with _cache_lock:
+            for r in data['items']:_last_leader[f"{r['market']}:{r['code']}"]=r
+            while len(_last_leader)>100:_last_leader.pop(next(iter(_last_leader)))
+        return jsonify({'ok':True,**data,'sessions':_market_sessions(),'version':APP_VERSION})
+    except Exception as e:return jsonify({'ok':False,'error':str(e)[:200]}),502
+
+
+@app.post('/api/leader-item')
+def api_leader_item():
+    if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
+    body=request.get_json(silent=True) or {};code=str(body.get('code','')).upper();market=str(body.get('market','')).upper()
+    if market not in ('KR','US') or not re.fullmatch(r'[A-Z0-9.-]{1,15}',code):
+        return jsonify({'ok':False,'error':'invalid market/code'}),400
+    key=f'{market}:{code}'
     try:
-        min_turnover_usd_m = max(0.0, min(float(request.args.get('min_turnover_usd_m', 10)), 100000))
-    except (TypeError, ValueError):
-        min_turnover_usd_m = 10.0
+        row=_LEADER_CACHE.get_or_set('item:'+key,lambda:leader_service.scan([{'code':code,'market':market}],1)['items'][0])
+        with _cache_lock:_last_leader[key]=row
+        return jsonify({'ok':True,'data':row,'sessions':_market_sessions(),'version':APP_VERSION})
+    except Exception as e:return jsonify({'ok':False,'error':str(e)[:200]}),502
+
+
+@app.post('/api/leader-validate')
+def api_leader_validate():
+    if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
+    body=request.get_json(silent=True) or {};code=str(body.get('code','')).upper();market=str(body.get('market','')).upper()
+    if market not in ('KR','US') or not re.fullmatch(r'[A-Z0-9.-]{1,15}',code):
+        return jsonify({'ok':False,'error':'invalid market/code'}),400
     try:
-        limit = max(5, min(int(request.args.get('limit', 30)), 80))
-    except (TypeError, ValueError):
-        limit = 30
+        frame,adjusted=leader_service.native_bars(code,market)
+        if not adjusted:return jsonify({'ok':True,'data':{'status':'unverified_adjustment','note':'수정주가 확인 불가로 검증 중단','trades':[]}})
+        data=validate_price_strategy(frame,market)
+        return jsonify({'ok':True,'data':data,'version':APP_VERSION})
+    except ValueError as e:return jsonify({'ok':False,'error':str(e)[:200]}),400
+    except Exception as e:return jsonify({'ok':False,'error':str(e)[:200]}),502
 
-    key = f'{market}:{min_change:.2f}:{min_turnover_eok:.2f}:{min_turnover_usd_m:.2f}:{limit}:{int(common_only)}'
-    now = time.time()
-    cached = _surge_cache.get(key)
-    if cached and now - cached['ts'] < 45:
-        return jsonify({'ok': True, **cached['data'], 'cache_hit': True, 'version': APP_VERSION})
 
-    errors = []
-    raw_kr, raw_us = [], []
-    want_kr = market in {'ALL','KR','KOSPI','KOSDAQ'}
-    want_us = market in {'ALL','US','NASDAQ','NYSE'}
-    if want_kr:
-        try:
-            if market in {'ALL','KR','KOSPI'}:
-                raw_kr.extend(_fetch_naver_risers(0, max(limit * 2, 50)))
-            if market in {'ALL','KR','KOSDAQ'}:
-                raw_kr.extend(_fetch_naver_risers(1, max(limit * 2, 50)))
-        except Exception as e:
-            errors.append(f'국내 급등원본: {str(e)[:160]}')
-    if want_us:
-        try:
-            raw_us = _fetch_yahoo_us_risers(max(limit * 3, 80))
-        except Exception as e:
-            errors.append(f'미국 급등원본: {str(e)[:160]}')
+@app.post('/api/leader-replay')
+def api_leader_replay():
+    if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
+    body=request.get_json(silent=True) or {};key=f"{str(body.get('market','')).upper()}:{str(body.get('code','')).upper()}"
+    with _cache_lock:row=_last_leader.get(key)
+    if not row:return jsonify({'ok':False,'error':'먼저 주도주 분석을 실행하세요.'}),404
+    data=replay(row['audit_input'])
+    return jsonify({'ok':True,'matched':data['input_sha256']==row['input_sha256'] and data['score']==row['score'] and data['gates']==row['gates'],
+                    'input_sha256':data['input_sha256'],'score':data['score'],'version':APP_VERSION})
 
-    groups = {'KR': [], 'US': []}
-    if want_kr:
-        seen = set(); min_turnover = min_turnover_eok * 100_000_000
-        for x in raw_kr:
-            code = str(x.get('code') or '')
-            if not code or code in seen:
-                continue
-            seen.add(code)
-            if float(x.get('change_pct') or 0) < min_change or int(x.get('turnover_krw') or 0) < min_turnover:
-                continue
-            if common_only and not _is_common_surge_candidate(x.get('name'), 'KR', x.get('instrument_type')):
-                continue
-            row = dict(x); row['discovery_only'] = True; row['reference_only'] = _market_display_meta('KR')['reference_only']
-            groups['KR'].append(row)
-        groups['KR'].sort(key=lambda x: (float(x.get('change_pct') or 0), int(x.get('turnover_krw') or 0)), reverse=True)
-        groups['KR'] = groups['KR'][:limit]
-    if want_us:
-        min_us = min_turnover_usd_m * 1_000_000
-        seen = set()
-        for x in raw_us:
-            code = str(x.get('code') or '').upper()
-            if not code or code in seen:
-                continue
-            seen.add(code)
-            ex = str(x.get('exchange') or '').upper()
-            if market == 'NASDAQ' and not any(t in ex for t in ('NASDAQ','NMS','NGM','NCM')):
-                continue
-            if market == 'NYSE' and not any(t in ex for t in ('NYSE','NYQ')):
-                continue
-            if float(x.get('change_pct') or 0) < min_change or float(x.get('turnover_usd') or 0) < min_us:
-                continue
-            if common_only and not _is_common_surge_candidate(x.get('name'), 'US', x.get('instrument_type')):
-                continue
-            row = dict(x); row['discovery_only'] = True; row['reference_only'] = _market_display_meta('US')['reference_only']
-            groups['US'].append(row)
-        groups['US'].sort(key=lambda x: (float(x.get('change_pct') or 0), float(x.get('turnover_usd') or 0)), reverse=True)
-        groups['US'] = groups['US'][:limit]
 
-    # When strict filters produce zero rows but the upstream source is healthy, keep a small
-    # near-filter lane for the UI.  These rows are *not* put in `items`, so they do not become
-    # automatic report candidates merely because the strict radar is empty.
-    fallback_groups = {'KR': [], 'US': []}
-    if want_kr and not groups['KR'] and raw_kr:
-        seen = set(); candidates = []
-        for x in raw_kr:
-            code = str(x.get('code') or '')
-            if not code or code in seen or float(x.get('change_pct') or 0) <= 0:
-                continue
-            seen.add(code)
-            if common_only and not _is_common_surge_candidate(x.get('name'), 'KR', x.get('instrument_type')):
-                continue
-            row = dict(x); row['below_filter'] = True; row['discovery_only'] = True
-            row['reference_only'] = _market_display_meta('KR')['reference_only']
-            candidates.append(row)
-        candidates.sort(key=lambda x: (float(x.get('change_pct') or 0), int(x.get('turnover_krw') or 0)), reverse=True)
-        fallback_groups['KR'] = candidates[:5]
-    if want_us and not groups['US'] and raw_us:
-        seen = set(); candidates = []
-        for x in raw_us:
-            code = str(x.get('code') or '').upper()
-            if not code or code in seen or float(x.get('change_pct') or 0) <= 0:
-                continue
-            seen.add(code)
-            ex = str(x.get('exchange') or '').upper()
-            if market == 'NASDAQ' and not any(t in ex for t in ('NASDAQ','NMS','NGM','NCM')):
-                continue
-            if market == 'NYSE' and not any(t in ex for t in ('NYSE','NYQ')):
-                continue
-            if common_only and not _is_common_surge_candidate(x.get('name'), 'US', x.get('instrument_type')):
-                continue
-            row = dict(x); row['below_filter'] = True; row['discovery_only'] = True
-            row['reference_only'] = _market_display_meta('US')['reference_only']
-            candidates.append(row)
-        candidates.sort(key=lambda x: (float(x.get('change_pct') or 0), float(x.get('turnover_usd') or 0)), reverse=True)
-        fallback_groups['US'] = candidates[:5]
+def _workbench_browser():
+    token=request.cookies.get('v78_workbench','')
+    if not re.fullmatch(r'[a-f0-9]{64}',token):
+        token=secrets.token_hex(32);g.workbench_cookie=token
+    return token
 
-    sessions = {'KR': _market_display_meta('KR'), 'US': _market_display_meta('US')}
-    items = groups['KR'] + groups['US']
-    payload = {
-        'items': items, 'groups': groups, 'fallback_groups': fallback_groups, 'generated_at': _now_iso(), 'sessions': sessions,
-        'market_session': sessions['US'] if market in {'US','NASDAQ','NYSE'} else sessions['KR'],
-        'filters': {'market': market, 'min_change_pct': min_change, 'min_turnover_eok': min_turnover_eok,
-                    'min_turnover_usd_m': min_turnover_usd_m, 'limit': limit, 'common_only': common_only},
-        'source_status': {'KR_raw': len(raw_kr), 'US_raw': len(raw_us), 'KR_filtered': len(groups['KR']), 'US_filtered': len(groups['US']), 'KR_near': len(fallback_groups['KR']), 'US_near': len(fallback_groups['US'])},
-        'errors': errors,
-        'source_note': '국내는 네이버 금융 모바일 JSON→레거시 HTML 순으로, 미국은 Yahoo Finance screener를 사용합니다. 정규장이 닫혀 있으면 최근 정규장 데이터를 참고용으로 표시합니다. 급등 자체는 자동매수 신호가 아닙니다.'
-    }
-    if not items and errors and (not raw_kr and not raw_us):
-        return jsonify({'ok': False, 'error': ' / '.join(errors), **payload, 'version': APP_VERSION}), 502
-    _surge_cache[key] = {'ts': now, 'data': payload}
-    if len(_surge_cache) > 40:
-        for k, _ in sorted(_surge_cache.items(), key=lambda kv: kv[1]['ts'])[:12]:
-            _surge_cache.pop(k, None)
-    return jsonify({'ok': True, **payload, 'cache_hit': False, 'version': APP_VERSION})
+@app.after_request
+def workbench_cookie(response):
+    token=getattr(g,'workbench_cookie',None)
+    if token:response.set_cookie('v78_workbench',token,max_age=30*86400,httponly=True,secure=request.is_secure,samesite='Lax')
+    return response
+
+_workbench_store_lock=threading.Lock()
+
+def _workbench_owner():
+    owner,error=_account_auth()
+    return hashlib.sha256(str('account:'+owner if owner and not error else 'browser:'+_workbench_browser()).encode()).hexdigest()
+
+
+def _save_workbench(owner,result):
+    path=os.path.join(DATA_DIR,'workbench_reports.json')
+    with _workbench_store_lock:
+        records=_state_store.read('workbench_reports',path) or {}
+        records[owner]={'at':time.time(),'result':result}
+        ordered=sorted(records.items(),key=lambda x:x[1].get('at',0),reverse=True)[:16]
+        _state_store.write('workbench_reports',dict(ordered),path)
+
+
+def _load_workbench(owner):
+    path=os.path.join(DATA_DIR,'workbench_reports.json')
+    with _workbench_store_lock:
+        records=_state_store.read('workbench_reports',path) or {}
+    return (records.get(owner) or {}).get('result')
+
+
+def _cache_workbench_base(settings,data):
+    with _cache_lock:
+        _cache[_payload_hash(settings)]={'ts':time.time(),'data':data,'generated_at':_now_iso()}
+        if len(_cache)>20:_cache.pop(next(iter(_cache)))
+
+
+_workbench=Workbench(build_runner(analyze,market_discovery.discover,leader_service.scan,
+                                analyze_search,fetch_recent_issues,_cache_workbench_base),
+                     save=_save_workbench,load=_load_workbench)
+
+
+@app.post('/api/workbench/start')
+def api_workbench_start():
+    if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
+    body=request.get_json(silent=True)
+    if not isinstance(body,dict):return jsonify({'ok':False,'error':'JSON object required'}),400
+    try:
+        settings=_validated_settings(body.get('settings') or {})
+        raw=body.get('options') or {}
+        if not isinstance(raw,dict):raise ValueError('invalid options')
+        options={'min_change':float(raw.get('min_change',5)),'kr_turnover_eok':float(raw.get('kr_turnover_eok',10)),
+                 'us_turnover_million':float(raw.get('us_turnover_million',10)),
+                 'scan_limit':int(raw.get('scan_limit',12)),'report_count':int(raw.get('report_count',4))}
+        if not (0<=options['min_change']<=500 and 0<=options['kr_turnover_eok']<=100000 and
+                0<=options['us_turnover_million']<=100000 and 4<=options['scan_limit']<=24 and
+                3<=options['report_count']<=8):raise ValueError('분석 범위/검색 기준이 올바르지 않습니다.')
+        key,reused=_workbench.start(_workbench_owner(),settings,options,body.get('force') is True)
+        return jsonify({'ok':True,'job_id':key,'reused':reused,'version':APP_VERSION}),202
+    except ValueError as e:return jsonify({'ok':False,'error':str(e)[:180]}),400
+    except BusyError as e:return jsonify({'ok':False,'error':str(e)}),429
+
+
+@app.get('/api/workbench/status/<job_id>')
+def api_workbench_status(job_id):
+    if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
+    status=_workbench.status(job_id,_workbench_owner())
+    if not status:return jsonify({'ok':False,'error':'이 분석을 확인할 수 없습니다. 다시 실행하세요.'}),404
+    if status.get('result'):
+        with _cache_lock:
+            for row in status['result'].get('leaders',{}).get('items',[]):
+                _last_leader[f"{row['market']}:{row['code']}"]=row
+    return jsonify({'ok':True,**status,'sessions':_market_sessions(),'version':APP_VERSION})
+
+
+@app.get('/api/workbench/latest')
+def api_workbench_latest():
+    if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
+    return jsonify({'ok':True,'result':_workbench.latest(_workbench_owner()),'restored':True,
+                    'sessions':_market_sessions(),'version':APP_VERSION})
 
 
 @app.get('/api/symbols')
@@ -905,7 +683,7 @@ def api_account_register():
         accounts = _read_accounts()
         if account_id in accounts:
             return jsonify({'ok': False, 'error': '이미 사용 중인 개인 계정 ID입니다.'}), 409
-        salt = os.urandom(16).hex(); iterations = PASSWORD_ITERATIONS
+        salt = os.urandom(16).hex(); iterations = 180000
         accounts[account_id] = {
             'salt': salt, 'iterations': iterations,
             'password_hash': _password_hash(password, salt, iterations),
@@ -975,7 +753,7 @@ def api_account_recover_local():
             existing_rows = existing.get('rows', []) if isinstance(existing, dict) else []
             if isinstance(existing_rows, list) and existing_rows:
                 return jsonify({'ok': False, 'error': '서버에는 기존 자산이 남아 있지만 계정 인증기록이 없습니다. 보안을 위해 자동 재등록하지 않습니다.', 'code': 'SERVER_DATA_ORPHANED'}), 409
-        salt = os.urandom(16).hex(); iterations = PASSWORD_ITERATIONS
+        salt = os.urandom(16).hex(); iterations = 210000
         accounts[account_id] = {
             'salt': salt, 'iterations': iterations,
             'password_hash': _password_hash(password, salt, iterations),
@@ -1067,7 +845,7 @@ def api_account_change_password():
         rec = accounts.get(account_id)
         if not isinstance(rec, dict):
             return jsonify({'ok': False, 'error': '현재 개인 계정을 찾을 수 없습니다.'}), 404
-        salt = os.urandom(16).hex(); iterations = PASSWORD_ITERATIONS
+        salt = os.urandom(16).hex(); iterations = 210000
         rec = dict(rec)
         rec.update({'salt': salt, 'iterations': iterations, 'password_hash': _password_hash(new_password, salt, iterations), 'updated_at': _now_iso(), 'sessions': []})
         accounts[account_id] = rec
@@ -1231,35 +1009,6 @@ def api_portfolio_legacy_get():
     rows = record.get('rows', []) if isinstance(record, dict) else []
     return jsonify({'ok': True, 'rows': rows if isinstance(rows, list) else [], 'version': APP_VERSION})
 
-
-def _cached_extra(cache, key, ttl, loader, max_items):
-    """Small provider cache. Provider failures are never kept for the full success TTL."""
-    now = time.time()
-    with _extra_cache_lock:
-        cached = cache.get(key)
-        if cached and now - cached['ts'] < cached.get('ttl', ttl):
-            return cached['data'], True
-    data = loader()
-    # Best-effort provider helpers may return an error field instead of raising. A transient
-    # outage should therefore expire quickly rather than poisoning a report for 15-30 minutes.
-    effective_ttl = min(ttl, 60) if isinstance(data, dict) and data.get('error') else ttl
-    with _extra_cache_lock:
-        cache[key] = {'ts': time.time(), 'ttl': effective_ttl, 'data': data}
-        if len(cache) > max_items:
-            for k, _ in sorted(cache.items(), key=lambda kv: kv[1]['ts'])[:max(10, max_items // 4)]:
-                cache.pop(k, None)
-    return data, False
-
-
-def _fundamental_data(code, market):
-    key = f'{market}:{code}'
-    return _cached_extra(_fund_cache, key, 1800, lambda: fetch_fundamentals(code, market), 80)
-
-
-def _issue_data(code, market):
-    key = f'{market}:{code}'
-    return _cached_extra(_issue_cache, key, 900, lambda: fetch_recent_issues(code, market), 160)
-
 @app.post('/api/fundamentals')
 def api_fundamentals():
     if not _authorized():
@@ -1269,9 +1018,19 @@ def api_fundamentals():
     market = str(payload.get('market', 'KR')).strip().upper()
     if not code:
         return jsonify({'ok': False, 'error': '종목코드가 없습니다.'}), 400
+    key = f'{market}:{code}'
+    now = time.time()
+    cached = _fund_cache.get(key)
+    if cached and now - cached['ts'] < (60 if cached['data'].get('error') else 1800):
+        return jsonify({'ok': True, 'data': cached['data'], 'cache_hit': True, 'version': APP_VERSION})
     try:
-        data, hit = _fundamental_data(code, market)
-        return jsonify({'ok': True, 'data': data, 'cache_hit': hit, 'version': APP_VERSION})
+        data = fetch_fundamentals(code, market)
+        _fund_cache[key] = {'ts': now, 'data': data}
+        if len(_fund_cache) > 60:
+            oldest = sorted(_fund_cache.items(), key=lambda kv: kv[1]['ts'])[:10]
+            for k, _ in oldest:
+                _fund_cache.pop(k, None)
+        return jsonify({'ok': True, 'data': data, 'cache_hit': False, 'version': APP_VERSION})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)[:300], 'version': APP_VERSION}), 500
 
@@ -1285,43 +1044,20 @@ def api_issues():
     market = str(payload.get('market', 'KR')).strip().upper()
     if not code:
         return jsonify({'ok': False, 'error': '종목코드가 없습니다.'}), 400
+    key = f'{market}:{code}'
+    now = time.time()
+    cached = _issue_cache.get(key)
+    if cached and now - cached['ts'] < (60 if cached['data'].get('error') else 900):
+        return jsonify({'ok': True, 'data': cached['data'], 'cache_hit': True, 'version': APP_VERSION})
     try:
-        data, hit = _issue_data(code, market)
-        return jsonify({'ok': True, 'data': data, 'cache_hit': hit, 'version': APP_VERSION})
+        data = fetch_recent_issues(code, market)
+        _issue_cache[key] = {'ts': now, 'data': data}
+        if len(_issue_cache) > 120:
+            for k, _ in sorted(_issue_cache.items(), key=lambda kv: kv[1]['ts'])[:30]:
+                _issue_cache.pop(k, None)
+        return jsonify({'ok': True, 'data': data, 'cache_hit': False, 'version': APP_VERSION})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)[:300], 'version': APP_VERSION}), 500
-
-
-@app.post('/api/report-data')
-def api_report_data():
-    """Return fundamentals + news in one browser round trip for the automatic report."""
-    if not _authorized():
-        return jsonify({'ok': False, 'error': '접속 PIN이 올바르지 않습니다.', 'code': 'PIN_REQUIRED'}), 401
-    payload = request.get_json(silent=True) or {}
-    code = str(payload.get('code', '')).strip().upper()
-    market = str(payload.get('market', 'KR')).strip().upper()
-    if not code:
-        return jsonify({'ok': False, 'error': '종목코드가 없습니다.'}), 400
-    result = {'fundamentals': {}, 'issues': {}, 'errors': []}
-    hits = {'fundamentals': False, 'issues': False}
-    try:
-        # Provider calls are independent. Two short-lived threads reduce report latency while the
-        # provider cache prevents duplicate outbound calls on repeated report refreshes.
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
-            ff = ex.submit(_fundamental_data, code, market)
-            fi = ex.submit(_issue_data, code, market)
-            try:
-                result['fundamentals'], hits['fundamentals'] = ff.result(timeout=25)
-            except Exception as exc:
-                result['errors'].append(f'실적: {str(exc)[:120]}')
-            try:
-                result['issues'], hits['issues'] = fi.result(timeout=25)
-            except Exception as exc:
-                result['errors'].append(f'뉴스: {str(exc)[:120]}')
-        return jsonify({'ok': True, **result, 'cache_hit': hits, 'version': APP_VERSION})
-    except Exception as e:
-        return jsonify({'ok': False, 'error': str(e)[:300], **result, 'version': APP_VERSION}), 500
 
 
 def local_ip():

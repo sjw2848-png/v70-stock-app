@@ -1,0 +1,77 @@
+{
+  "note": "형식 예시: 전 항목 미확인. 실자료 검토 없이 verified를 true로 변경 금지.",
+  "items": {
+    "KR:005930": {
+      "risk": {
+        "verified": false,
+        "source": null,
+        "as_of": null,
+        "flags": {
+          "suspended": null,
+          "administrative": null,
+          "investment_warning": null,
+          "investment_risk": null,
+          "short_term_overheated": null,
+          "audit_issue": null,
+          "dilution": null
+        }
+      },
+      "population": {
+        "verified": false,
+        "complete": false,
+        "market": "KR",
+        "source": null,
+        "as_of": null,
+        "population_size": null,
+        "percentile": null
+      },
+      "industry_trend": null,
+      "spread_pct": null,
+      "earnings_at": null,
+      "matched_volume": {
+        "verified": false,
+        "source": null,
+        "as_of": null,
+        "session": "regular",
+        "sample_days": null,
+        "current": null,
+        "historical_mean": null
+      }
+    },
+    "US:NVDA": {
+      "risk": {
+        "verified": false,
+        "source": null,
+        "as_of": null,
+        "flags": {
+          "suspended": null,
+          "sec_halt": null,
+          "delisting": null,
+          "audit_issue": null,
+          "dilution": null
+        }
+      },
+      "population": {
+        "verified": false,
+        "complete": false,
+        "market": "US",
+        "source": null,
+        "as_of": null,
+        "population_size": null,
+        "percentile": null
+      },
+      "industry_trend": null,
+      "spread_pct": null,
+      "earnings_at": null,
+      "matched_volume": {
+        "verified": false,
+        "source": null,
+        "as_of": null,
+        "session": "regular",
+        "sample_days": null,
+        "current": null,
+        "historical_mean": null
+      }
+    }
+  }
+}

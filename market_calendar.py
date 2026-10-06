@@ -1,4 +1,4 @@
-"""V78.13.0 shared market calendar (KRX / US regular sessions).
+"""V78.11.0 shared market calendar (KRX / US regular sessions).
 
 Single source of truth for holidays, early closes and session phases so the server,
 the analysis engine and the browser (via /health) never disagree about whether a
@@ -69,6 +69,8 @@ def market_session(market, now=None):
     observation is never upgraded into an immediate-buy signal."""
     market = normalize_market(market)
     tz = ET if market == 'US' else KST
+    if now is not None and now.tzinfo is None:
+        raise ValueError('timezone-aware now required')
     now = now.astimezone(tz) if now is not None else datetime.now(tz)
     date_key = now.strftime('%Y-%m-%d')
     weekend = now.weekday() >= 5
@@ -88,7 +90,7 @@ def market_session(market, now=None):
             state, label, regular_open = 'regular', '정규장 거래중', True
         elif mins < 15 * 60 + 40:
             state, label = 'post_wait', '정규장 종료·시간외 대기'
-        elif mins < 18 * 60:
+        elif mins < 20 * 60:
             state, label, extended_open = 'post', '시간외 거래', True
         else:
             state, label = 'after', '장 마감'
@@ -113,6 +115,9 @@ def market_session(market, now=None):
         'timezone': 'America/New_York' if market == 'US' else 'Asia/Seoul',
         'early_close': bool(market == 'US' and date_key in US_EARLY_CLOSE),
         'calendar_covered': now.year in CALENDAR_COVERED_YEARS,
+        'venue': 'NYSE/Nasdaq' if market == 'US' else 'KRX (NXT 미지원)',
+        'extended_quotes_supported': False,
+        'calendar_note': '예정 휴장일 표. 임시휴장/개장시간 변경은 환경변수 또는 표 업데이트 필요',
         'policy': 'regular_session_only_for_immediate_signal',
     }
 
