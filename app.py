@@ -23,7 +23,7 @@ import leader_service
 from leader_engine import replay, validate_price_strategy, PROFILES
 from workbench import Workbench, BusyError, build_runner
 
-APP_VERSION = 'V78.16.0'
+APP_VERSION = 'V78.17.0'
 app = Flask(__name__)
 
 _cache_lock = threading.Lock()

@@ -91,3 +91,19 @@ cd tests && npm install && npm test
 - `PYTHONPATH=. pytest -q tests/test_leader.py` : **56 passed**
 - 합성 OHLCV R:R 일관성 검사 : PASS
 - 전체 pytest : 현재 샌드박스에 `flask`, `yfinance`가 없어 collection 단계에서 중단. 이 환경 제한 때문에 전체 통합테스트 PASS라고 주장하지 않음.
+
+## V78.17.0 시장별 후보 분리 검증
+
+- `node --check static/app.js` : PASS
+- 전체 Python 파일 `py_compile` : PASS
+- `tests/test_leader.py` : 56/56 PASS
+- `verify_v7817.py` 정적 불변조건 검사 : PASS
+- 실제 Chromium DOM 합성검사 : PASS
+  - KR 매수 레인에 KR 종목만 표시
+  - US 매수 레인에 US 종목만 표시
+  - KR/US 관찰 후보 독립 표시
+  - 급등 레이더 KR/US 독립 표시
+  - 이미 분석 후보에 있는 급등 종목 중복 제거
+  - 미국 후보 USD + 원화 환산 표시
+  - 브라우저 page error 0건
+- 전체 `pytest` 수집은 실행환경에 `flask`, `yfinance`가 설치되어 있지 않아 완료하지 못함. 이는 V78.16 검증 때와 동일한 실행환경 의존성 제한이며, 수집 전 ImportError로 중단됨.
