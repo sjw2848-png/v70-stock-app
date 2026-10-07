@@ -900,6 +900,46 @@ def fetch_popular(max_n=20):
     return dict(_MARKET_CACHE.get_or_set(f'POPULAR:{int(max_n)}', lambda: _fetch_popular(max_n), accept=bool) or {})
 
 
+def fetch_us_active(max_n=40):
+    """Bounded US discovery universe from Yahoo screeners.
+
+    This broadens candidate discovery only.  It does not bypass any opportunity,
+    liquidity, overheat, data-quality or LEADER verification gate.
+    """
+    return dict(_MARKET_CACHE.get_or_set(f'US_ACTIVE:{int(max_n)}', lambda: _fetch_us_active(max_n), ttl=120, accept=bool) or {})
+
+
+def _fetch_us_active(max_n=40):
+    out = {}
+    # Combine gainers and most-active lists so the universe is not limited to five static tickers.
+    for screen_name in ('day_gainers', 'most_actives'):
+        try:
+            data = yf.screen(screen_name, count=min(max(20, int(max_n)), 100))
+        except Exception:
+            continue
+        quotes = data.get('quotes', []) if isinstance(data, dict) else []
+        for x in quotes:
+            code = str(x.get('symbol') or '').upper().strip()
+            if not re.fullmatch(r'[A-Z][A-Z0-9.-]{0,12}', code):
+                continue
+            if x.get('quoteType') != 'EQUITY' or x.get('currency') != 'USD':
+                continue
+            price = _safe_float(x.get('regularMarketPrice'), 0)
+            volume = _safe_float(x.get('regularMarketVolume'), 0)
+            change = _safe_float(x.get('regularMarketChangePercent'), 0)
+            if price < 3 or volume < 100_000:
+                continue
+            name = str(x.get('shortName') or x.get('longName') or code).strip()
+            if re.search(r'\b(ETF|ETN|Warrant|Units|SPAC)\b', name, re.I):
+                continue
+            tech = '돌파매매' if change >= 2 else ('눌림목매매' if change < 0 else '추세매매')
+            out.setdefault(code, {'name': name, 'theme': f'미국 유동성 탐색군 ({screen_name})',
+                                  'target_pct': 5.0, 'tech': tech})
+            if len(out) >= max_n:
+                return out
+    return out
+
+
 def _fetch_popular(max_n=20):
     out = {}
     try:
@@ -1960,24 +2000,18 @@ def analyze_one(code, info, market, settings, fx, market_state):
         auto_tech, reason, confidence = auto_strategy(close, ma, rsi, rvol, high20, prev_day_chg, recent5)
         tech = auto_tech if confidence >= 0.5 else info.get('tech', auto_tech)
 
-        target_pct = float(info.get('target_pct', 4.0))
+        base_target_pct = float(info.get('target_pct', 4.0))
         trust = settings.get('trust_mode', 'balanced')
-        if trust in ('balanced', 'aggressive') and atr_pct >= 5:
-            target_pct = max(target_pct, atr_pct * (1.4 if trust == 'balanced' else 1.7))
+        # V78.16: keep target and ATR-based stop mathematically coherent.  Previously the
+        # stop widened to 1.5 ATR while the balanced target floor was only 1.4 ATR, making
+        # R:R structurally < 1 even for otherwise strong names.  These are scenario targets,
+        # not forecasts; the strict min_rrr gate remains separate.
+        target_atr_multiple = {'conservative': 2.10, 'balanced': 1.80, 'aggressive': 1.60}.get(trust, 1.80)
+        target_pct = max(base_target_pct, atr_pct * target_atr_multiple) if atr_pct >= 2.0 else base_target_pct
         if macd_bull or bb_break:
-            target_pct *= 1.15
+            target_pct *= 1.10
 
         stop_pct = max(float(settings.get('stop_pct', 3.0)), atr_pct * 1.5)
-        rrr = target_pct / stop_pct if stop_pct > 0 else 0
-        win_rate = prob / 100.0
-        kelly = max(0.0, min(0.20, (win_rate - (1 - win_rate) / max(rrr, 0.01)) * 0.5))
-        grade = calc_grade(momentum, kelly, rrr)
-
-        if '급락' in market_state:
-            grade = {'S': 'A', 'A': 'B', 'B': 'C'}.get(grade, grade)
-        min_rrr = float(settings.get('min_rrr', 1.5))
-        if rrr < min_rrr:
-            grade = 'C'
 
         if tech in ('돌파매매', '상따매매', '뉴스매매'):
             entry = close
@@ -1994,6 +2028,20 @@ def analyze_one(code, info, market, settings, fx, market_state):
         stop1 = entry * (1 - stop_pct / 100)
         stop2 = entry * (1 - stop_pct * 1.5 / 100)
         stop3 = entry * (1 - stop_pct * 2.0 / 100)
+
+        # R:R must be calculated from the actual entry/target/stop used on screen.
+        reward_native = max(target1 - entry, 0.0)
+        risk_native = max(entry - stop1, 0.0)
+        rrr = reward_native / risk_native if risk_native > 0 else 0
+        win_rate = prob / 100.0
+        kelly = max(0.0, min(0.20, (win_rate - (1 - win_rate) / max(rrr, 0.01)) * 0.5))
+        grade = calc_grade(momentum, kelly, rrr)
+
+        if '급락' in market_state:
+            grade = {'S': 'A', 'A': 'B', 'B': 'C'}.get(grade, grade)
+        min_rrr = float(settings.get('min_rrr', 1.5))
+        if rrr < min_rrr:
+            grade = 'C'
 
         currency = 'USD' if market == 'US' else 'KRW'
         krw_mult = fx if market == 'US' else 1.0
@@ -2091,11 +2139,18 @@ def analyze_one(code, info, market, settings, fx, market_state):
         }
         opp_cut, opp_rrr_floor, opp_size_factor, opp_mom_floor = trust_rules.get(trust, trust_rules['balanced'])
         extreme_overheat = bool((rsi is not None and rsi >= 92) or recent5 >= 30)
-        opportunity_eligible = bool(
-            held_price <= 0 and not safety['hard_block'] and not extreme_overheat
-            and qty_capacity > 0 and opportunity_score >= opp_cut
-            and rrr >= opp_rrr_floor and momentum >= opp_mom_floor
-        )
+        opportunity_checks = {
+            'not_held': held_price <= 0,
+            'safety': not safety['hard_block'],
+            'overheat': not extreme_overheat,
+            'data_quality': data_quality['score'] >= 65,
+            'budget_capacity': qty_capacity > 0,
+            'opportunity_score': opportunity_score >= opp_cut,
+            'rrr': (rrr + 1e-9) >= opp_rrr_floor,
+            'momentum': momentum >= opp_mom_floor,
+        }
+        opportunity_eligible = bool(all(opportunity_checks.values()))
+        opportunity_blockers = [k for k, ok in opportunity_checks.items() if not ok]
         if data_quality['score'] < 65 and held_price <= 0:
             qty = 0
             decision = '데이터 품질 부족으로 신규진입 보류'
@@ -2190,6 +2245,12 @@ def analyze_one(code, info, market, settings, fx, market_state):
             'opportunity_label': opportunity_label,
             'opportunity_eligible': opportunity_eligible,
             'opportunity_rrr_floor': round(opp_rrr_floor, 2),
+            'opportunity_cut': round(opp_cut, 1),
+            'opportunity_momentum_floor': round(opp_mom_floor, 1),
+            'opportunity_checks': opportunity_checks,
+            'opportunity_blockers': opportunity_blockers,
+            'target_scenario_pct': round(target_pct, 2),
+            'target_atr_multiple': round(target_atr_multiple, 2),
             'qty_capacity': qty_capacity,
             'qty_budget_limit': qty_budget,
             'qty_risk_limit': qty_risk,
@@ -2448,13 +2509,20 @@ def analyze(settings: Dict[str, Any]):
     # In the old smart mode only the top 18 + popular 12 names were scanned even when
     # the market was strong.  That made a broad rally look artificially empty.
     if mode == 'smart' and '강세' in str(market.get('kr_state') or ''):
-        strong_top=min(max(int(top_n*0.75),36),50)
-        kr = {**load_krx_top(strong_top), **fetch_popular(18), **KR_CURATED}
-        universe_policy=f'강세장 확장 스캔 · 시총상위 {strong_top} + 인기 18 + 핵심군'
+        strong_top=min(max(int(top_n*0.85),42),60)
+        kr = {**load_krx_top(strong_top), **fetch_popular(24), **KR_CURATED}
+        universe_policy=f'강세장 확장 스캔 · KR 시총상위 {strong_top} + 인기 24 + 핵심군'
+    elif mode == 'smart':
+        smart_top=min(max(int(top_n*0.60),30),60)
+        popular_n=min(max(int(top_n*0.30),16),24)
+        kr = {**load_krx_top(smart_top), **fetch_popular(popular_n), **KR_CURATED}
+        universe_policy=f'스마트 확장 스캔 · KR 시총상위 {smart_top} + 인기 {popular_n} + 핵심군'
     else:
         kr = build_universe(mode, top_n)
         universe_policy=f'{mode} 기본 스캔'
-    us = dict(US_CURATED)
+    us_dynamic_n=min(max(int(top_n*0.60),30),60) if mode in ('smart','mixed','top','popular') else 20
+    us = {**fetch_us_active(us_dynamic_n), **US_CURATED}
+    universe_policy += f' · US 유동성 탐색 최대 {us_dynamic_n} + 핵심군'
     etf = dict(KR_ETFS)
     held = parse_held(settings.get('held', ''))
 

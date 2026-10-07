@@ -17,7 +17,7 @@ function renderLeaders(pack){
 }
 async function refreshLeaders(){
  const st=window.V78Leader;if(st.busy){st.queued=true;return}st.busy=true;const b=$('leaderScanBtn');b.disabled=true;$('leaderStatus').textContent='시장별 후보의 추세·실적·검증 근거를 확인 중…';
- try{const r=await fetch('/api/leader-scan',{method:'POST',headers:baseHeaders(),body:JSON.stringify({market:$('leaderMarket').value,limit:Number($('leaderLimit').value)})}),d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'주도주 분석 실패');setServerSessions(d.sessions);st.pack=d;renderLeaders(d);$('leaderStatus').textContent=d.scope_note+` · ${dateLabel(d.generated_at)}${d.errors.length?' · 데이터 오류 '+d.errors.length+'건':''}`;}
+ try{const r=await fetch('/api/leader-scan',{method:'POST',headers:baseHeaders(),body:JSON.stringify({market:$('leaderMarket').value,limit:Number($('leaderLimit').value)})}),d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'주도주 분석 실패');setServerSessions(d.sessions);st.pack=d;renderLeaders(d);window.V78ApplyLeaderPack?.(d);$('leaderStatus').textContent=d.scope_note+` · ${dateLabel(d.generated_at)}${d.errors.length?' · 데이터 오류 '+d.errors.length+'건':''}`;}
  catch(e){$('leaderStatus').textContent='분석 오류: '+e.message+' · 기존 결과는 참고용';if(st.pack)renderLeaders(st.pack)}
  finally{st.busy=false;b.disabled=false;if(st.queued){st.queued=false;setTimeout(refreshLeaders,150)}}
 }

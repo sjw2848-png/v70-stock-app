@@ -62,3 +62,32 @@ cd tests && npm install && npm test
 - JS 구문검사 통과. 외부 데이터 없는 합성 입력으로 검증한 결과이며 실제 종목의 투자성과 검증이 아닙니다.
 - 실제 Nasdaq RSS 응답 형식 확인. 실데이터 전 시장 연속 실행, 실제 PostgreSQL 저장, 시각적 브라우저 렌더링, 온라인 배포는 검증하지 않았습니다.
 - 자동 자료가 있어도 전체 RS 및 공식 위험/호가 자료가 빠지면 엄격한 승인 조건을 유지합니다. 기술조건 분류와 매수 승인은 구분합니다.
+
+
+## V78.16.0 정적/회귀 검증 메모
+- 메인 후보와 LEADER 결과를 동일 market+code로 병합하도록 수정.
+- 메인 후보 표시와 완전 LEADER 실행검증을 분리: 후보 확대가 공식 위험 UNKNOWN을 PASS로 바꾸지 않음.
+- 즉시판정은 LEADER `review` + 정규장 + `live_quote=PASS` + `quote_alignment!=FAIL`을 요구.
+- opportunity_eligible에 data_quality>=65를 명시적으로 포함해 품질불량 후보가 '기준통과' 집계되는 모순 제거.
+- 손익비는 실제 entry/target1/stop1로 재계산. ATR 목표/손절의 구조적 비대칭 제거.
+- 한국 스마트 분석군과 미국 동적 유동성 탐색군 확대. 동적 공급자 실패 시 기존 핵심군으로 축소되며 오류 때문에 안전게이트가 우회되지는 않음.
+
+### V78.16.0 이번 수정본 실제 검증 결과
+- `python -m compileall -q .` : PASS
+- `node --check static/app.js` : PASS
+- `node --check static/market_leader.js` : PASS
+- `node --check static/workbench.js` : PASS
+- `node --check static/sw.js` : PASS
+- `static/manifest.json` JSON parse : PASS
+- V78.16 핵심 불변조건 정적검사 : PASS
+  - 모델 기준통과 후보 노출과 완전검증 즉시후보 분리
+  - 즉시후보는 LEADER review + live_quote PASS 유지
+  - LEADER 결과 병합 존재
+  - 실제 진입/목표/손절 기준 R:R 계산
+  - 데이터품질 65 게이트
+  - 미국 동적 탐색
+  - 급등 탐색 기본 2%
+  - R:R 경계 부동소수점 epsilon
+- `PYTHONPATH=. pytest -q tests/test_leader.py` : **56 passed**
+- 합성 OHLCV R:R 일관성 검사 : PASS
+- 전체 pytest : 현재 샌드박스에 `flask`, `yfinance`가 없어 collection 단계에서 중단. 이 환경 제한 때문에 전체 통합테스트 PASS라고 주장하지 않음.

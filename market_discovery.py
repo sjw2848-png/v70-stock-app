@@ -82,7 +82,7 @@ def us_risers(limit):
     return out[:limit]
 
 
-def discover(market='ALL',min_change=5,min_kr_turnover=1e9,min_us_turnover=1e7,limit=30,common_only=True):
+def discover(market='ALL',min_change=2,min_kr_turnover=1e9,min_us_turnover=1e7,limit=30,common_only=True):
     jobs=[]
     if market in {'ALL','KR','KOSPI'}:jobs.append(('KOSPI',lambda:kr_risers(0,80)))
     if market in {'ALL','KR','KOSDAQ'}:jobs.append(('KOSDAQ',lambda:kr_risers(1,80)))

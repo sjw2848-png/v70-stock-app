@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#07101e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="V78.15.0 주식판" />
-  <title>V78.15.0 자동 종목리포트 통합판</title>
+  <meta name="apple-mobile-web-app-title" content="V78.16.0 주식판" />
+  <title>V78.16.0 자동 종목리포트 통합판</title>
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
@@ -16,7 +16,7 @@
 <body>
   <header class="topbar">
     <div class="brand-wrap">
-      <div class="eyebrow">V78.15.0 · 급등주·추천주·관심주 자동리포트 통합판</div>
+      <div class="eyebrow">V78.16.0 · 급등주·추천주·관심주 자동리포트 통합판</div>
       <h1>오늘 사도 돼?</h1>
       <p id="connectionText">열자마자 YES · WAIT · NO만 먼저 확인</p>
     </div>
@@ -76,7 +76,7 @@
       <div class="section-title-row"><div><b>🚀 오늘의 초급등주 레이더</b><span>당일 상승률·거래대금으로 급등 후보를 찾고, 원하는 종목은 직접 넣어서 바로 분석할 수 있습니다</span></div></div>
       <div class="surge-controls">
         <label>시장<select id="surgeMarket"><option value="ALL">한국 + 미국</option><option value="KR">한국 전체</option><option value="US">미국 NYSE/Nasdaq</option><option value="KOSPI">코스피</option><option value="KOSDAQ">코스닥</option></select></label>
-        <label>최소 상승률 %<input id="surgeMinChange" type="number" value="5" min="0" max="29.99" step="1" /></label>
+        <label>최소 상승률 %<input id="surgeMinChange" type="number" value="2" min="0" max="29.99" step="1" /></label>
         <label>한국 근사 거래대금(억)<input id="surgeMinTurnover" type="number" value="10" min="0" step="10" /></label>
         <label>미국 근사 거래대금(백만 $)<input id="surgeUsTurnover" type="number" value="10" min="0" step="5" /></label><label><input id="surgeCommonOnly" type="checkbox" checked /> 보통주 중심</label>
         <button id="surgeRefreshBtn" class="primary" type="button">오늘 급등주 검색</button>
@@ -110,7 +110,7 @@
 
     <section class="card leader-center" id="leaderSection">
       <div class="section-title-row"><div><b>한국·미국 주도주 검증</b><span>K-LEADER 100 / US-LEADER 100 · 시장마다 별도로 평가</span></div></div>
-      <div class="report-controls"><button id="leaderScanBtn" class="primary" type="button">두 시장 주도주 탐색</button><select id="leaderMarket"><option value="ALL">한국 + 미국</option><option value="KR">한국</option><option value="US">미국</option></select><select id="leaderLimit"><option value="12">시장별 최대 12개 분석</option><option value="24">시장별 최대 24개 분석</option></select></div>
+      <div class="report-controls"><button id="leaderScanBtn" class="primary" type="button">두 시장 주도주 탐색</button><select id="leaderMarket"><option value="ALL">한국 + 미국</option><option value="KR">한국</option><option value="US">미국</option></select><select id="leaderLimit"><option value="12">시장별 최대 12개 분석</option><option value="18" selected>시장별 최대 18개 분석</option><option value="24">시장별 최대 24개 분석</option></select></div>
       <p class="quality-note">추세·돌파·실적은 공통 원리, 위험·유동성·급등 기준은 시장별 적용. <b>전략 임계값은 검증 전 가정이며 점수는 수익확률이 아닙니다.</b> 전체시장 상대강도·공식 위험·동시간대 거래량이 미확인되면 ‘검증 미완료’로 표시합니다. 국내 NXT와 미국 연장거래 시세는 미지원.</p>
       <div id="leaderStatus" class="status compact">주도주 탐색을 누르면 현재 후보군을 분석합니다.</div><div id="leaderSummary" class="report-summary"></div><div id="leaderList"></div>
     </section>
@@ -287,7 +287,7 @@
     </section>
 
     <section class="performance-section card" id="feedbackSection">
-      <div class="section-title-row"><div><b>🧠 V78.15.0 시장확산·적응형 후보·성과 피드백 엔진</b><span>D+5 실제 관찰결과를 전략·시장국면·추천유형별로 분해하고 추정확률의 보정오차를 확인합니다</span></div></div>
+      <div class="section-title-row"><div><b>🧠 V78.16.0 시장확산·적응형 후보·성과 피드백 엔진</b><span>D+5 실제 관찰결과를 전략·시장국면·추천유형별로 분해하고 추정확률의 보정오차를 확인합니다</span></div></div>
       <div id="feedbackEngine"><div class="quality-empty">D+5 완료 기록이 쌓이면 자동 분석합니다.</div></div>
       <p class="quality-note">※ 브라우저 로컬 기록 기반 감사 기능입니다. 미래 성과를 보장하거나 자동으로 공격성을 높이지 않습니다.</p>
     </section>

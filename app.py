@@ -23,7 +23,7 @@ import leader_service
 from leader_engine import replay, validate_price_strategy, PROFILES
 from workbench import Workbench, BusyError, build_runner
 
-APP_VERSION = 'V78.15.0'
+APP_VERSION = 'V78.16.0'
 app = Flask(__name__)
 
 _cache_lock = threading.Lock()
@@ -458,7 +458,7 @@ def api_surge_stocks():
     if market not in {'ALL','KR','US','KOSPI','KOSDAQ'}:
         return jsonify({'ok':False,'error':'지원 시장: KR/US/KOSPI/KOSDAQ/ALL'}),400
     try:
-        change=float(request.args.get('min_change',5));kr=float(request.args.get('min_turnover_eok',10))*1e8
+        change=float(request.args.get('min_change',2));kr=float(request.args.get('min_turnover_eok',10))*1e8
         us=float(request.args.get('min_us_turnover_million',10))*1e6;limit=int(request.args.get('limit',30))
         if not (0<=change<=500 and 0<=kr<=1e13 and 0<=us<=1e12 and 5<=limit<=60):raise ValueError()
     except (ValueError,TypeError):return jsonify({'ok':False,'error':'검색 기준이 올바르지 않습니다.'}),400
@@ -626,7 +626,7 @@ def api_workbench_start():
         settings=_validated_settings(body.get('settings') or {})
         raw=body.get('options') or {}
         if not isinstance(raw,dict):raise ValueError('invalid options')
-        options={'min_change':float(raw.get('min_change',5)),'kr_turnover_eok':float(raw.get('kr_turnover_eok',10)),
+        options={'min_change':float(raw.get('min_change',2)),'kr_turnover_eok':float(raw.get('kr_turnover_eok',10)),
                  'us_turnover_million':float(raw.get('us_turnover_million',10)),
                  'scan_limit':int(raw.get('scan_limit',12)),'report_count':int(raw.get('report_count',4))}
         if not (0<=options['min_change']<=500 and 0<=options['kr_turnover_eok']<=100000 and
