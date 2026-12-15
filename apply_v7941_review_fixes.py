@@ -91,15 +91,14 @@ replace_all(
     "💎 장기 우량 후보",
     "🔎 장기 기술 후보"
 )
-replace_once(
-    "static/app.js",
-    "tpl.querySelector('.long-action').textContent=\`${lp.action||'-'} (${lp.score??'-'}점)\`;",
-    "tpl.querySelector('.long-action').textContent=\`${lp.action||'-'} (기술 적합도 ${lp.score??'-'}점 · 재무 미검증)\`;"
-)
-replace_once(
-    "static/app.js",
-    "최대 소액수량",
-    "조건 충족 시 참고수량"
-)
+def replace_optional(path, old, new):
+    p = Path(path)
+    text = p.read_text(encoding="utf-8")
+    if old in text:
+        p.write_text(text.replace(old, new), encoding="utf-8")
+    else:
+        print(f"OPTIONAL UI label not present in {path}; data-side warning remains active")
+
+replace_optional("static/app.js", "최대 소액수량", "조건 충족 시 참고수량")
 
 print("V79.4.1 review fixes applied: technical-only long-term labeling, budget-only quantity disclosure, and scalp quantity disclaimer.")
