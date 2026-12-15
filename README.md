@@ -1,3 +1,5 @@
-# V79.1.0 isolated validation
-Frozen application code. Only the obsolete discovery threshold test was corrected: 1.99% is reference, 2.0% qualifies for discovery, not a buy signal. Release SHA256: 380a8ff58c99df17c385fd5adeecd3a875dc669af256314efaa9404491aee6c0.
-No production database or credentials.
+# V79.2.0 isolated preview
+Exact release archive: `release.zip`.
+SHA-256: `46bcf192bf1dd16f81a6c1d5c832b415742d444b5510d9fc576dabd25e224034`.
+
+This is a separate preview service. It does not connect to the production database, production account store, or live user portfolio. Existing `main` and the production Render service are unchanged.
