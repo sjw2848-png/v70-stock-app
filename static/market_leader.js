@@ -43,3 +43,21 @@ $('promptUseSearchBtn')?.addEventListener('click',()=>generateDirectCompany($('l
 setInterval(()=>{if(window.V78Leader.pack)renderLeaders(window.V78Leader.pack)},60000);
 
 installSymbolPicker('promptCompany','promptCompanySuggestions','promptMarket',x=>{renderPromptCenter();generateDirectCompany(x.code,x.market)});
+
+async function loadEtfDiscovery(){
+ const btn=$('etfDiscoveryBtn'),status=$('etfDiscoveryStatus'),list=$('etfDiscoveryList');
+ if(!btn||!status||!list)return;
+ btn.disabled=true;btn.textContent='탐색 중…';status.textContent='ETF 상장목록과 가격 이력을 수집하고 있습니다.';
+ try{
+  const q=new URLSearchParams({market:$('etfDiscoveryMarket').value,limit:$('etfDiscoveryLimit').value});
+  const resp=await fetch('/api/etf-discovery?'+q.toString(),{headers:baseHeaders(),cache:'no-store'});
+  const d=await resp.json();if(!resp.ok||!d.ok)throw new Error(d.error||'ETF 탐색 실패');
+  const rows=d.items||[];
+  $('etfDiscoverySummary').innerHTML=Object.entries(d.counts||{}).map(([m,x])=>`<div><span>${m==='KR'?'🇰🇷 국내':'🇺🇸 미국'} · ${escapeText(x.scope||'')}</span><b>${Number(x.listed||0).toLocaleString()}개 탐색</b></div>`).join('');
+  list.innerHTML=rows.map((x,i)=>`<article class="etf-discovery-item"><div class="etf-discovery-head"><b>${i+1}. ${escapeText(x.name)} <small>${escapeText(x.code)} · ${x.market==='US'?'USD':'KRW'}</small></b><strong>${x.score==null?'점수 없음':Number(x.score).toFixed(1)+'점'}</strong></div><div class="etf-discovery-kpis"><span>5일 <b>${x.return_5d_pct==null?'미확인':Number(x.return_5d_pct).toFixed(2)+'%'}</b></span><span>20일 <b>${x.return_20d_pct==null?'미확인':Number(x.return_20d_pct).toFixed(2)+'%'}</b></span><span>60일 <b>${x.return_60d_pct==null?'미확인':Number(x.return_60d_pct).toFixed(2)+'%'}</b></span><span>추세 <b>${x.above_ma20===true&&x.ma20_above_ma60===true?'상승정렬':x.status==='ranked'?'혼합':'자료부족'}</b></span></div><small class="quality-note">일봉 기준 ${escapeText(x.price_as_of||'미확인')} · ${escapeText(x.universe_source||'')} · ${escapeText(x.note||x.score_note||'')}</small><button type="button" class="secondary" data-etf-analyze="${escapeText(x.code)}" data-etf-market="${escapeText(x.market)}" data-etf-name="${escapeText(x.name)}">기존 분석엔진으로 상세분석</button></article>`).join('')||'<p class="quality-note">수집된 ETF가 없습니다. 원본 오류와 조회범위를 확인하세요.</p>';
+  list.querySelectorAll('[data-etf-analyze]').forEach(b=>b.addEventListener('click',()=>{const market=b.dataset.etfMarket;$('promptCompany').value=b.dataset.etfName;$('promptMarket').value=market==='US'?'US':'ETF';renderPromptCenter();generateDirectCompany(b.dataset.etfCode,market==='US'?'US':'ETF');$('promptCenterSection').scrollIntoView({behavior:'smooth'})}));
+  status.textContent=`${d.total_discovered||0}개 유니버스에서 ${rows.length}개 표시 · ${dateLabel(d.generated_at)}${d.cache_hit?' · 캐시':''} · 원본 오류 ${d.errors?.length||0}건 · ${d.scope_note}`;
+ }catch(e){status.textContent='ETF 탐색 오류: '+e.message;list.innerHTML=''}
+ finally{btn.disabled=false;btn.textContent='ETF 탐색 실행'}
+}
+$('etfDiscoveryBtn')?.addEventListener('click',loadEtfDiscovery);
