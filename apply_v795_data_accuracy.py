@@ -558,20 +558,27 @@ if n != 1:
     raise SystemExit("V79.6 PATCH ERROR: loadFundamentals renderer replacement count " + str(n))
 write("static/app.js", js)
 
-rep("templates/index.html",
-    """<nav class="bottom-nav" aria-label="빠른 이동"><button data-scroll="homeSection">홈</button><button data-scroll="resultsSection">종목</button><button data-action="held">보유</button><button data-scroll="settingsSection">설정</button></nav>
 
-  <template id="stockTemplate">""",
-    """<nav class="bottom-nav" aria-label="빠른 이동"><button data-scroll="homeSection">홈</button><button data-scroll="resultsSection">종목</button><button data-action="held">보유</button><button data-scroll="settingsSection">설정</button></nav>
-  <div class="page-jump" id="pageJump" aria-label="페이지 위아래 이동">
+# Add the floating jump controls after whichever bottom-nav markup the V79 template uses.
+html_text = read("templates/index.html")
+if 'id="pageJump"' not in html_text:
+    jump_html = """\n  <div class="page-jump" id="pageJump" aria-label="페이지 위아래 이동">
     <button id="pageTopBtn" type="button" aria-label="맨 위로 이동" title="맨 위로" hidden><span aria-hidden="true">↑</span><small>맨 위</small></button>
     <button id="pageBottomBtn" type="button" aria-label="맨 아래로 이동" title="맨 아래로"><span aria-hidden="true">↓</span><small>맨 아래</small></button>
-  </div>
+  </div>"""
+    html_text, html_count = _re.subn(
+        r'(<nav\b[^>]*class=["\'][^"\']*bottom-nav[^"\']*["\'][^>]*>.*?</nav>)',
+        lambda m: m.group(1) + jump_html,
+        html_text, count=1, flags=_re.S
+    )
+    if html_count != 1:
+        raise SystemExit("V79.6 PATCH ERROR: could not locate bottom navigation in index template")
+    write("templates/index.html", html_text)
 
-  <template id="stockTemplate">""")
-
-old_nav = """document.querySelectorAll('.bottom-nav button').forEach(btn=>btn.addEventListener('click',()=>{if(btn.dataset.action==='held'){portfolioMode='held';renderPortfolio();if(accountConnected)portfolioCloudLoad(false,{force:true});$('portfolioCenter')?.scrollIntoView({behavior:'smooth',block:'start'});return}const el=$(btn.dataset.scroll);if(el)el.scrollIntoView({behavior:'smooth',block:'start'})}));"""
-new_nav = old_nav + """
+# Append independent controls rather than coupling them to the existing bottom-nav handler.
+js_text = read("static/app.js")
+if "const pageTopBtn=$('pageTopBtn')" not in js_text:
+    jump_js = """
 const pageTopBtn=$('pageTopBtn'),pageBottomBtn=$('pageBottomBtn'),pageJump=$('pageJump');
 function updatePageJumpVisibility(){
  const y=window.scrollY||document.documentElement.scrollTop||0;
@@ -584,8 +591,16 @@ pageTopBtn?.addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth
 pageBottomBtn?.addEventListener('click',()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'smooth'}));
 window.addEventListener('scroll',updatePageJumpVisibility,{passive:true});
 window.addEventListener('resize',updatePageJumpVisibility);
-updatePageJumpVisibility();"""
-rep("static/app.js", old_nav, new_nav)
+updatePageJumpVisibility();
+"""
+    write("static/app.js", js_text + "\n" + jump_js)
+
+# Refresh the service-worker shell cache so installed clients do not keep old HTML/JS.
+sw_text = read("static/sw.js")
+sw_text, sw_count = _re.subn(r"const CACHE='[^']+';", "const CACHE='v79.6.0-shell';", sw_text, count=1)
+if sw_count != 1:
+    raise SystemExit("V79.6 PATCH ERROR: service-worker cache key not found")
+write("static/sw.js", sw_text)
 
 css_path = ROOT / "static/app.css"
 css_text = css_path.read_text(encoding="utf-8")
