@@ -16,18 +16,20 @@ import requests
 
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SEC_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+SEC_USER_AGENT_CONFIGURED = bool(os.environ.get("SEC_USER_AGENT", "").strip())
 SEC_USER_AGENT = os.environ.get(
-    "SEC_USER_AGENT", "V70StockResearch/1.0 (public-data research dashboard)"
+    "SEC_USER_AGENT", "V70StockResearch/1.0 (https://github.com/sjw2848-png/v70-stock-app)"
 )
 DART_PUBLIC_SEARCH_URL = "https://opendart.fss.or.kr/disclosureinfo/fnltt/singl/main.do"
 KRX_PUBLIC_DATA_URL = "https://data.krx.co.kr/contents/MDC/MAIN/main/index.cmd"
+KRX_INDICATOR_GUIDE_URL = "https://kind.krx.co.kr/external/dst/guidebook/Investment_Indicators_KOR.pdf"
 _SEC_CACHE = {}
 _KRX_CACHE = {}
 _CACHE_LOCK = threading.RLock()
 _SEC_TTL = 6 * 60 * 60
 _TICKER_TTL = 24 * 60 * 60
 _KRX_TTL = 30 * 60
-_ALLOWED_FORMS = {"10-Q", "10-K", "20-F", "40-F"}
+_ALLOWED_FORMS = {"10-Q", "10-Q/A", "10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A", "8-K", "8-K/A"}
 
 
 def _cached(cache, key, ttl, loader):
@@ -96,9 +98,10 @@ def _duration_record(row):
         end = pd.Timestamp(row.get("end")).date()
         filed = pd.Timestamp(row.get("filed")).date()
         days = (end - start).days + 1
+        form = str(row.get("form") or "").upper()
         if not (70 <= days <= 110):
             return None
-        if row.get("form") not in _ALLOWED_FORMS:
+        if form not in _ALLOWED_FORMS:
             return None
         if filed > datetime.now(timezone.utc).date():
             return None
@@ -106,49 +109,68 @@ def _duration_record(row):
         if not pd.notna(value):
             return None
         return {
-            "start": start,
-            "end": end,
-            "filed": filed,
-            "days": days,
-            "value": value,
-            "form": row.get("form"),
-            "fy": row.get("fy"),
-            "fp": row.get("fp"),
+            "start": start, "end": end, "filed": filed, "days": days,
+            "value": value, "form": form, "fy": row.get("fy"),
+            "fp": row.get("fp"), "accn": row.get("accn"),
+            "frame": row.get("frame"),
         }
     except (TypeError, ValueError, OverflowError):
         return None
 
 
+def _normalise_unit(unit):
+    return re.sub(r"\s+", "", str(unit or "")).lower().replace("-per-", "/")
+
+
+def _unit_currency(unit):
+    normal = _normalise_unit(unit)
+    return normal.split("/", 1)[0] if normal else None
+
+
 def _metric_records(companyfacts, tags, preferred_units=None):
+    """Choose one consistent unit/tag series with the best quarterly coverage."""
     facts = companyfacts.get("facts") or {}
-    preferred_units = set(preferred_units or [])
-    records = []
-    for namespace in ("us-gaap", "ifrs-full"):
+    preferred = {_normalise_unit(x) for x in (preferred_units or [])}
+    candidates = []
+    for namespace_index, namespace in enumerate(("us-gaap", "ifrs-full")):
         ns_facts = facts.get(namespace) or {}
-        for tag in tags:
+        for tag_index, tag in enumerate(tags):
             item = ns_facts.get(tag) or {}
             units = item.get("units") or {}
             for unit, rows in units.items():
-                if preferred_units and unit not in preferred_units:
+                normal_unit = _normalise_unit(unit)
+                if preferred and normal_unit not in preferred:
                     continue
+                by_period = {}
                 for row in rows if isinstance(rows, list) else []:
                     parsed = _duration_record(row)
-                    if parsed:
-                        parsed["unit"] = unit
-                        parsed["tag"] = tag
-                        records.append(parsed)
-            if records:
-                break
-        if records:
-            break
-    # A tag can be restated in an amended filing. Keep the latest filed value per period.
-    by_period = {}
-    for row in records:
-        key = (row["start"], row["end"])
-        old = by_period.get(key)
-        if old is None or row["filed"] > old["filed"]:
-            by_period[key] = row
-    return sorted(by_period.values(), key=lambda row: (row["end"], row["filed"]))
+                    if not parsed:
+                        continue
+                    parsed["unit"] = unit
+                    parsed["tag"] = tag
+                    key = (parsed["start"], parsed["end"])
+                    old = by_period.get(key)
+                    if old is None or parsed["filed"] > old["filed"]:
+                        by_period[key] = parsed
+                if not by_period:
+                    continue
+                series = sorted(by_period.values(), key=lambda row: (row["end"], row["filed"]))
+                latest = series[-1]
+                has_yoy = any(
+                    row["end"] < latest["end"]
+                    and 330 <= (latest["end"] - row["end"]).days <= 400
+                    and abs(row["days"] - latest["days"]) <= 15
+                    and row["value"] != 0
+                    for row in series
+                )
+                usd_preference = int(normal_unit == "usd" or normal_unit.startswith("usd/"))
+                candidates.append((
+                    int(has_yoy), latest["end"].toordinal(), len(series),
+                    usd_preference, -namespace_index, -tag_index, series,
+                ))
+    if not candidates:
+        return []
+    return max(candidates, key=lambda candidate: candidate[:-1])[-1]
 
 
 def _latest(records):
@@ -175,50 +197,87 @@ def _yoy(records, current):
     )
     if prior["value"] == 0:
         return None
-    # EPS growth from a negative prior period is not a meaningful percentage.
     if current.get("unit", "").lower().find("shares") >= 0 and prior["value"] <= 0:
         return None
     return current["value"] / prior["value"] - 1.0
 
 
 def parse_sec_companyfacts(companyfacts, cik=None, ticker=None):
-    """Parse SEC CompanyFacts into quarter-only YoY facts; no estimates are inferred."""
+    """Parse aligned SEC quarterly facts; never mix currencies or fiscal periods."""
     revenue = _metric_records(companyfacts, [
         "RevenueFromContractWithCustomerExcludingAssessedTax",
-        "SalesRevenueNet",
-        "Revenues",
+        "SalesRevenueNet", "Revenues",
         "RevenueFromContractWithCustomerIncludingAssessedTax",
-        "SalesRevenueGoodsNet",
-    ], ["USD"])
-    operating = _metric_records(companyfacts, ["OperatingIncomeLoss"], ["USD"])
-    net_income = _metric_records(companyfacts, ["NetIncomeLoss", "ProfitLoss"], ["USD"])
+        "SalesRevenueGoodsNet", "Revenue",
+        "RevenueFromContractsWithCustomers",
+    ])
+    r = _latest(revenue)
+    base_currency = _unit_currency(r["unit"]) if r else None
+
+    operating_tags = ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"]
+    operating = _metric_records(
+        companyfacts, operating_tags, [base_currency] if base_currency else None
+    )
+    op = _latest(operating)
+    if base_currency is None and op:
+        base_currency = _unit_currency(op["unit"])
+
+    net_income = _metric_records(
+        companyfacts, ["NetIncomeLoss", "ProfitLoss"],
+        [base_currency] if base_currency else None,
+    )
+    ni = _latest(net_income)
+
+    eps_units = (
+        [f"{base_currency}/shares", f"{base_currency}/share"]
+        if base_currency else None
+    )
     eps = _metric_records(companyfacts, [
         "EarningsPerShareDiluted", "EarningsPerShareBasic",
-    ], ["USD/shares", "USD / shares"])
-
-    r, op, ni, ep = map(_latest, (revenue, operating, net_income, eps))
-    if not any((r, op, ni, ep)):
-        return None
+        "DilutedEarningsLossPerShare", "BasicEarningsLossPerShare",
+    ], eps_units)
+    ep = _latest(eps)
 
     latest_rows = [x for x in (r, op, ni, ep) if x]
-    period_end = max(x["end"] for x in latest_rows)
-    published_at = max(x["filed"] for x in latest_rows)
-    same_core_period = bool(r and op and ep and r["end"] == op["end"] == ep["end"] == period_end)
+    if not latest_rows:
+        return None
 
-    revenue_yoy = _yoy(revenue, r) if r and r["end"] == period_end else None
-    operating_yoy = _yoy(operating, op) if op and op["end"] == period_end else None
-    eps_yoy = _yoy(eps, ep) if ep and ep["end"] == period_end else None
+    period_end = r["end"] if r else max(x["end"] for x in latest_rows)
+    same_core_period = bool(
+        r and op and ep
+        and r["start"] == op["start"] == ep["start"]
+        and r["end"] == op["end"] == ep["end"] == period_end
+    )
 
-    eps_periods = sorted({x["end"] for x in eps}, reverse=True)
+    revenue_current = bool(r and r["end"] == period_end)
+    operating_current = bool(
+        op and r and op["start"] == r["start"] and op["end"] == r["end"]
+    )
+    net_income_current = bool(
+        ni and r and ni["start"] == r["start"] and ni["end"] == r["end"]
+    )
+    eps_current = bool(
+        ep and r and ep["start"] == r["start"] and ep["end"] == r["end"]
+    )
+
+    revenue_yoy = _yoy(revenue, r) if revenue_current else None
+    operating_yoy = _yoy(operating, op) if operating_current else None
+    eps_yoy = _yoy(eps, ep) if eps_current else None
+
     previous_eps_yoy = None
-    if same_core_period and len(eps_periods) > 1:
-        previous = _latest([x for x in eps if x["end"] == eps_periods[1]])
-        previous_eps_yoy = _yoy(eps, previous)
+    if same_core_period:
+        previous_periods = sorted(
+            {x["end"] for x in eps if x["end"] < ep["end"]}, reverse=True
+        )
+        if previous_periods:
+            previous = _latest([x for x in eps if x["end"] == previous_periods[0]])
+            previous_eps_yoy = _yoy(eps, previous)
 
-    revenue_value = r["value"] if r and r["end"] == period_end else None
-    operating_value = op["value"] if op and op["end"] == period_end else None
-    net_value = ni["value"] if ni and ni["end"] == period_end else None
-    eps_value = ep["value"] if ep and ep["end"] == period_end else None
+    revenue_value = r["value"] if revenue_current else None
+    operating_value = op["value"] if operating_current else None
+    net_value = ni["value"] if net_income_current else None
+    eps_value = ep["value"] if eps_current else None
+
     operating_margin = (
         operating_value / revenue_value
         if operating_value is not None and revenue_value not in (None, 0)
@@ -233,64 +292,53 @@ def parse_sec_companyfacts(companyfacts, cik=None, ticker=None):
         same_core_period and revenue_yoy is not None and operating_yoy is not None
         and eps_yoy is not None and previous_eps_yoy is not None
     )
+    selected_rows = [
+        x for x in (r, op, ni, ep)
+        if x and x["end"] == period_end
+        and (not r or x["start"] == r["start"])
+    ]
+    published_at = max((x["filed"] for x in selected_rows), default=None)
+    latest_filing = max(selected_rows, key=lambda x: x["filed"]) if selected_rows else None
+    eps_tag = ep.get("tag", "") if ep else ""
+    eps_type = "diluted" if "diluted" in eps_tag.lower() else ("basic" if ep else None)
     source_url = SEC_FACTS_URL.format(cik=str(cik).zfill(10)) if cik else None
+
     return {
         "basis": "quarterly_yoy" if complete else "partial_quarterly",
         "verified": True,
         "ticker": ticker,
         "cik": str(cik).zfill(10) if cik else None,
         "period_end": period_end.isoformat(),
-        "published_at": published_at.isoformat(),
-        "filing_form": max(latest_rows, key=lambda x: x["filed"])["form"],
+        "published_at": published_at.isoformat() if published_at else None,
+        "filing_form": latest_filing["form"] if latest_filing else None,
         "source": "SEC EDGAR CompanyFacts",
         "source_url": source_url,
+        "currency": base_currency,
         "revenue": revenue_value,
         "revenue_yoy": revenue_yoy,
         "operating_income": operating_value,
         "operating_income_yoy": operating_yoy,
         "net_income": net_value,
-        "eps_diluted": eps_value,
+        "eps_value": eps_value,
+        "eps_type": eps_type,
         "eps_yoy": eps_yoy,
         "previous_eps_yoy": previous_eps_yoy,
         "loss": net_value < 0 if net_value is not None else None,
         "operating_margin": operating_margin,
         "profit_margin": profit_margin,
         "same_quarter_verified": same_core_period,
-        "note": "SEC 제출 XBRL 분기 자료. 매출·영업이익·EPS의 기간이 일치하는 경우에만 분기 성장성 판정에 사용합니다.",
+        "note": "SEC XBRL 분기 공시. 미국 GAAP/IFRS 태그와 통화를 구분하고, 매출·영업이익·EPS의 시작일과 종료일이 일치할 때만 분기 성장성 판정에 사용합니다.",
     }
 
 
-def fetch_us_sec_quarterly_fundamentals(ticker):
-    """Fetch US GAAP CompanyFacts without an API key; returns None on unavailable data."""
-    match = lookup_sec_cik(ticker)
-    if not match:
-        return None
-    cik = match["cik"]
-    url = SEC_FACTS_URL.format(cik=cik)
-
-    def load():
-        return _sec_json(url)
-
-    try:
-        facts = _cached(_SEC_CACHE, "facts:" + cik, _SEC_TTL, load)
-        parsed = parse_sec_companyfacts(facts, cik=cik, ticker=match["ticker"])
-        if parsed:
-            parsed["company_name"] = match["title"]
-        return parsed
-    except (requests.RequestException, ValueError, TypeError, AttributeError):
-        return None
-
-
 def fetch_krx_valuation(ticker, now=None):
-    """Fetch KRX PER/PBR/EPS/BPS/DIV/DPS without a user API key.
-
-    This is a valuation snapshot only; it does not replace a quarterly financial
-    statement or an official DART filing review.
-    """
+    """Fetch a dated KRX valuation snapshot through pykrx; reference data only."""
     code = str(ticker or "").strip()
     if not re.fullmatch(r"\d{6}", code):
         return None
     now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
     kst = ZoneInfo("Asia/Seoul")
     end = now.astimezone(kst).date()
     start = end - timedelta(days=30)
@@ -306,12 +354,21 @@ def fetch_krx_valuation(ticker, now=None):
                 return None
             frame = frame.sort_index()
             row = frame.iloc[-1]
-            as_of = pd.Timestamp(frame.index[-1]).date().isoformat()
+            as_of = pd.Timestamp(frame.index[-1]).date()
+            age_days = (end - as_of).days
 
             def number(key):
                 try:
                     value = float(row.get(key))
-                    return value if pd.notna(value) and value != 0 else None
+                    if not pd.notna(value):
+                        return None
+                    # KRX treats negative/zero multiples as not calculable.
+                    if key in ("PER", "PBR") and value <= 0:
+                        return None
+                    # Zero EPS/BPS/DPS/DIV is meaningful and must not be erased.
+                    if key in ("DIV", "DPS") and value < 0:
+                        return None
+                    return value
                 except (TypeError, ValueError):
                     return None
 
@@ -322,15 +379,27 @@ def fetch_krx_valuation(ticker, now=None):
             }
             if not any(value is not None for value in values.values()):
                 return None
+            fresh = 0 <= age_days <= 7
             return {
                 **values,
-                "as_of": as_of,
+                "as_of": as_of.isoformat(),
+                "age_days": age_days,
+                "fresh": fresh,
                 "verified": False,
                 "available": True,
                 "source_type": "secondary_public_scrape",
-                "source": "KRX 공개데이터 스크래핑 (pykrx 경유; 참고용)",
+                "source": "KRX Data Marketplace via pykrx (제3자 수집; 참고용)",
                 "source_url": KRX_PUBLIC_DATA_URL,
-                "note": "제3자 pykrx가 KRX/Naver 공개자료를 수집한 참고값입니다. 제공처 원자료와 차이가 있을 수 있으며, PER/PBR/EPS/BPS/DIV/DPS만 제공합니다. 분기 손익·현금흐름 전체를 의미하지 않습니다.",
+                "guide_url": KRX_INDICATOR_GUIDE_URL,
+                "indicator_update_note": (
+                    "PER/PBR/EPS/BPS는 최근 분기 공시 반영(통상 연 4회), "
+                    "배당수익률/DPS는 최근 사업연도 배당자료 반영(통상 연 1회). "
+                    "수집일과 재무지표 실적 반영일은 다를 수 있습니다."
+                ),
+                "note": (
+                    "pykrx 경유 공개 투자지표 참고값입니다. 공식 원문 공시와 대조해야 하며, "
+                    "분기 손익계산서·현금흐름표 전체를 의미하지 않습니다."
+                ),
             }
         except Exception:
             return None

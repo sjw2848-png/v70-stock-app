@@ -646,3 +646,331 @@ write("static/manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2)
 import py_compile
 py_compile.compile("public_fundamentals.py", doraise=True)
 print("V79.6.0 no-key public fundamentals and page navigation patch applied")
+
+
+
+# V79.7.0: stricter field-level provenance, verified SEC gates, and dashboard-first layout.
+import re as _re
+
+# Replace the runtime wrapper added above with a no-mixing implementation.
+new_public_wrapper = """def fetch_fundamentals(code: str, market: str):
+    market = 'US' if str(market).upper() == 'US' else 'KR'
+    out = _fetch_yahoo_fundamentals(code, market)
+    out['market_source'] = 'Yahoo Finance'
+    out['market_source_as_of'] = out.get('source_as_of')
+    if market == 'US':
+        sec = public_fundamentals.fetch_us_sec_quarterly_fundamentals(code)
+        if sec:
+            # SEC is the only source for these financial-statement fields.
+            # Never silently keep Yahoo values when an SEC metric is absent.
+            for key in ('revenue', 'net_income', 'operating_income',
+                        'operating_margin', 'profit_margin'):
+                out[key] = sec.get(key)
+            out['eps_diluted'] = sec.get('eps_value') if sec.get('eps_type') == 'diluted' else None
+            out['eps_basic'] = sec.get('eps_value') if sec.get('eps_type') == 'basic' else None
+            out['eps_type'] = sec.get('eps_type')
+            out['revenue_growth'] = sec.get('revenue_yoy')
+            out['operating_income_yoy'] = sec.get('operating_income_yoy')
+            out['earnings_growth'] = sec.get('eps_yoy')
+            out['previous_eps_yoy'] = sec.get('previous_eps_yoy')
+            out['currency'] = sec.get('currency')
+            out['source'] = 'SEC EDGAR CompanyFacts (분기 공시) + Yahoo Finance (시장 지표)'
+            out['source_url'] = sec.get('source_url')
+            out['source_as_of'] = sec.get('published_at')
+            out['period_end'] = sec.get('period_end')
+            out['published_at'] = sec.get('published_at')
+            out['basis'] = sec.get('basis')
+            out['metric_basis'] = 'sec_quarterly'
+            out['source_verified'] = True
+            out['financial_growth_verified'] = bool(
+                sec.get('verified') is True
+                and sec.get('basis') == 'quarterly_yoy'
+                and sec.get('same_quarter_verified') is True
+                and sec.get('published_at')
+            )
+            out['sec_fundamentals'] = sec
+            out['metric_sources'] = {
+                key: ('SEC EDGAR' if sec.get(key) is not None else 'SEC 항목 미제공')
+                for key in ('revenue', 'net_income', 'operating_income', 'eps_value',
+                            'revenue_yoy', 'operating_income_yoy', 'eps_yoy')
+            }
+            fs, fl, fr = build_fundamental_outlook(out)
+            complete = out['financial_growth_verified'] and all(
+                sec.get(k) is not None for k in
+                ('revenue_yoy', 'operating_income_yoy', 'eps_yoy', 'previous_eps_yoy')
+            )
+            out['outlook_score'] = fs if complete else None
+            out['outlook_label'] = fl if complete else 'SEC 공시 일부 항목 확인 · 성장성 판단 보류'
+            out['outlook_reasons'] = fr if complete else ['공식 분기자료 일부 항목 미확인']
+            out['quality_confirmed'] = bool(
+                complete and fs >= 70 and sec.get('loss') is not True
+                and sec.get('operating_margin') is not None
+                and sec.get('operating_margin') > 0
+            )
+            out['quality_label'] = (
+                'SEC 공시 기반 실적 확인 우량' if out['quality_confirmed']
+                else 'SEC 공시자료 확인 · 우량 확정 아님'
+            )
+            out['source_note'] = sec.get('note')
+        else:
+            out['source'] = 'Yahoo Finance (보조자료; SEC 공식 분기자료 미확인)'
+            out['metric_basis'] = 'secondary_summary'
+            out['source_verified'] = False
+            out['financial_growth_verified'] = False
+            out['quality_confirmed'] = False
+            out['quality_label'] = 'SEC 공식 분기자료 미확인 · 참고용'
+            out['source_note'] = 'Yahoo 재무 요약은 보조자료입니다. 공식 분기 성장성 판단에 사용하지 않습니다.'
+        return out
+
+    krx = public_fundamentals.fetch_krx_valuation(code)
+    out['dart_url'] = public_fundamentals.public_dart_search_url()
+    out['metric_basis'] = 'secondary_summary'
+    out['financial_growth_verified'] = False
+    out['quality_confirmed'] = False
+    out['outlook_score'] = None
+    out['outlook_label'] = '분기 재무성장 공식 검증 대기'
+    out['source_verified'] = False
+    if krx:
+        out['krx_valuation'] = krx
+        out['source'] = 'KRX 기반 참고 가치지표 (pykrx) + Yahoo Finance 보조 실적'
+        out['valuation_available'] = bool(krx.get('available'))
+        out['valuation_fresh'] = bool(krx.get('fresh'))
+        out['source_as_of'] = krx.get('as_of')
+        out['valuation_source'] = krx.get('source')
+        out['valuation_as_of'] = krx.get('as_of')
+        out['quality_label'] = (
+            'KRX 참고 가치지표 수신 · 분기 실적 원문 확인 필요'
+            if krx.get('fresh') else 'KRX 가치지표 수신 지연 · 최신 자료 확인 필요'
+        )
+        out['source_note'] = krx.get('note')
+    else:
+        out['source'] = 'Yahoo Finance (보조자료; KRX 가치지표 미확인)'
+        out['valuation_available'] = False
+        out['valuation_fresh'] = False
+        out['quality_label'] = 'KRX/DART 공식 자료 확인 대기'
+        out['source_note'] = 'KRX 가치지표를 가져오지 못했습니다. DART 공개 공시 원문을 확인하세요.'
+    return out
+"""
+engine_text = read("engine.py")
+engine_text, wrapper_count = _re.subn(
+    r"def fetch_fundamentals\(code: str, market: str\):.*?(?=\n\ndef diagnostic_market\(\):)",
+    new_public_wrapper.rstrip(), engine_text, count=1, flags=_re.S
+)
+if wrapper_count != 1:
+    raise SystemExit("V79.7 PATCH ERROR: engine fundamentals wrapper replacement failed")
+if "import public_fundamentals" not in engine_text:
+    engine_text = engine_text.replace("import market_data_quality\n", "import market_data_quality\nimport public_fundamentals\n")
+write("engine.py", engine_text)
+
+# A financial gate must require a verified SEC-style filing date, not just a Yahoo quarter table.
+leader_text = read("leader_engine.py")
+if "def financial_period_current(" not in leader_text:
+    helper = """def financial_period_current(f, now):
+    if not isinstance(f, dict):
+        return False
+    ft = timestamp(f.get('period_end'))
+    pub = timestamp(f.get('published_at'))
+    current = timestamp(now)
+    return bool(
+        f.get('verified') is True
+        and f.get('basis') == 'quarterly_yoy'
+        and f.get('source')
+        and ft is not None and pub is not None and current is not None
+        and 0 <= (current - ft).days <= 150
+        and pub <= current
+    )
+
+
+"""
+    leader_text = leader_text.replace("def momentum(df):", helper + "def momentum(df):")
+old_gate = """    financial_current = (f.get('basis') == 'quarterly_yoy' and f.get('source') and
+                         ft is not None and 0 <= (pd.Timestamp(now)-ft).days <= 150 and
+                         (pub is None or pub <= pd.Timestamp(now)))"""
+if old_gate in leader_text:
+    leader_text = leader_text.replace(old_gate, "    financial_current = financial_period_current(f, now)")
+elif "financial_current = financial_period_current(f, now)" not in leader_text:
+    raise SystemExit("V79.7 PATCH ERROR: leader financial gate anchor missing")
+write("leader_engine.py", leader_text)
+
+# Show source and reporting period separately in the per-stock fundamentals detail.
+new_fund = """async function loadFundamentals(btn,body){
+ if(btn.disabled)return;
+ btn.disabled=true;
+ const original=btn.textContent;
+ btn.textContent='조회 중…';
+ body.textContent='공식 공시와 참고자료의 출처·기준일을 구분해 확인하는 중입니다.';
+ try{
+  const headers={'Content-Type':'application/json'},pin=$('appPin').value.trim();
+  if(pin)headers['X-App-Pin']=pin;
+  const res=await fetch('/api/fundamentals',{method:'POST',headers,body:JSON.stringify({code:btn.dataset.code,market:btn.dataset.market})});
+  const out=await res.json();
+  if(!res.ok||!out.ok)throw new Error(out.error||'실적 조회 실패');
+  const d=out.data||{},kv=d.krx_valuation||{},sec=d.sec_fundamentals||null;
+  const money=v=>v===null||v===undefined?'-':compact(v);
+  const ratio=v=>v===null||v===undefined?'-':(Number(v)*100).toFixed(1)+'%';
+  const raw=v=>v===null||v===undefined?'-':Number(v).toFixed(2);
+  const secUsed=!!sec;
+  const revenueLabel=secUsed?'최근 분기 매출 (SEC)':'매출 (Yahoo 참고)';
+  const netLabel=secUsed?'최근 분기 순이익 (SEC)':'순이익 (Yahoo 참고)';
+  const revenueGrowthLabel=secUsed?'매출 YoY (SEC)':'매출 성장률 (보조)';
+  const earningsGrowthLabel=secUsed?'EPS YoY (SEC)':'이익 성장률 (보조)';
+  let html='<div class="fund-grid">';
+  html+='<div>'+revenueLabel+'<b>'+escapeText(money(d.revenue))+'</b></div>';
+  html+='<div>'+revenueGrowthLabel+'<b>'+escapeText(ratio(d.revenue_growth))+'</b></div>';
+  html+='<div>'+netLabel+'<b>'+escapeText(money(d.net_income))+'</b></div>';
+  html+='<div>'+earningsGrowthLabel+'<b>'+escapeText(ratio(d.earnings_growth))+'</b></div>';
+  html+='<div>'+(secUsed?'영업이익률 (SEC)':'영업이익률 (Yahoo 참고)')+'<b>'+escapeText(ratio(d.operating_margin))+'</b></div>';
+  html+='<div>PER (Yahoo 참고)<b>'+escapeText(raw(d.trailing_pe))+'</b></div>';
+  html+='<div>시가총액 (Yahoo 참고)<b>'+escapeText(money(d.market_cap))+'</b></div>';
+  html+='<div>52주 변화 (Yahoo 참고)<b>'+escapeText(ratio(d.fifty_two_week_change))+'</b></div>';
+  if(d.operating_income!==undefined&&d.operating_income!==null)html+='<div>'+(secUsed?'최근 분기 영업이익 (SEC)':'영업이익 (Yahoo 참고)')+'<b>'+escapeText(money(d.operating_income))+'</b></div>';
+  const epsValue=secUsed?(sec.eps_value):(d.diluted_eps);
+  if(epsValue!==undefined&&epsValue!==null)html+='<div>'+(secUsed?(sec.eps_type==='diluted'?'희석 EPS (SEC)':'기본 EPS (SEC)'):'EPS (Yahoo 참고)')+'<b>'+escapeText(raw(epsValue))+'</b></div>';
+  html+='</div>';
+  if(Object.keys(kv).length){
+   html+='<div class="fund-grid">';
+   html+='<div>KRX 참고 PER<b>'+escapeText(raw(kv.per))+'</b></div>';
+   html+='<div>KRX 참고 PBR<b>'+escapeText(raw(kv.pbr))+'</b></div>';
+   html+='<div>KRX 참고 EPS<b>'+escapeText(money(kv.eps))+'</b></div>';
+   html+='<div>KRX 참고 BPS<b>'+escapeText(money(kv.bps))+'</b></div>';
+   html+='<div>배당수익률 (KRX 참고)<b>'+escapeText(kv.dividend_yield_pct===null||kv.dividend_yield_pct===undefined?'-':raw(kv.dividend_yield_pct)+'%')+'</b></div>';
+   html+='<div>주당배당금 (KRX 참고)<b>'+escapeText(money(kv.dps))+'</b></div>';
+   html+='</div>';
+   html+='<div class="fund-source">KRX 수집일 '+escapeText(kv.as_of||'-')+' · '+(kv.fresh?'최근 거래일 자료':'수집 지연 자료')+' · '+escapeText(kv.indicator_update_note||'')+'</div>';
+   if(kv.guide_url)html+='<p><a target="_blank" rel="noopener" href="'+escapeText(kv.guide_url)+'">KRX 투자지표 산출·갱신 기준 ↗</a></p>';
+  }
+  html+='<div class="fund-quality '+(d.quality_confirmed?'confirmed':'not-confirmed')+'">'+escapeText(d.quality_label||'')+'</div>';
+  const sourceGrade=secUsed?'SEC 공식 공시자료':'보조/참고자료 · 원문 대조 필요';
+  const growthGrade=d.financial_growth_verified?'분기 성장 비교 가능':'분기 성장 비교 보류';
+  html+='<div class="fund-source"><b>자료원:</b> '+escapeText(d.source||'미확인')+' · '+sourceGrade+' · '+growthGrade;
+  if(d.source_as_of)html+=' · 자료 접수/수집일 '+escapeText(d.source_as_of);
+  if(d.period_end)html+=' · 실적기간 종료 '+escapeText(d.period_end);
+  if(d.market_source_as_of)html+=' · 시장지표 기준 '+escapeText(d.market_source_as_of);
+  html+='</div>';
+  if(secUsed&&!sec.user_agent_configured)html+='<small>SEC 자동접근 식별을 위해 서버 SEC_USER_AGENT에 운영자 연락처를 포함하는 설정을 권장합니다. API 인증키는 필요하지 않습니다.</small>';
+  if(d.source_note)html+='<small>'+escapeText(d.source_note)+'</small>';
+  if(sec&&sec.source_url)html+='<p><a target="_blank" rel="noopener" href="'+escapeText(sec.source_url)+'">SEC 공식 XBRL 원문 ↗</a></p>';
+  if(d.dart_url)html+='<p><a target="_blank" rel="noopener" href="'+escapeText(d.dart_url)+'">DART 공개 공시 직접 확인 ↗</a></p>';
+  if(d.earnings_risk)html+='<div class="earnings-risk">'+escapeText(d.earnings_risk)+'</div>';
+  if(d.error)html+='<small>'+escapeText(d.error)+'</small>';
+  body.innerHTML=html;
+  btn.textContent=out.cache_hit?'실적 새로보기':'실적 다시보기';
+ }catch(e){
+  body.textContent='실적 조회 오류: '+e.message;
+  btn.textContent=original;
+ }finally{btn.disabled=false}
+}"""
+js_text=read("static/app.js");
+js_text, fund_count = _re.subn(
+    r"async function loadFundamentals\(btn,body\)\{.*?\n\}",
+    new_fund, js_text, count=1, flags=_re.S
+);
+if fund_count != 1:
+    raise SystemExit("V79.7 PATCH ERROR: fundamentals UI replacement failed")
+write("static/app.js", js_text)
+
+# Put the actionable market summary before the long research tools; retain every section and ID.
+def reorder_dashboard_sections():
+    html_text = read("templates/index.html")
+    main_match = _re.search(r"(<main\b[^>]*>)(.*?)(</main>)", html_text, flags=_re.S)
+    if not main_match:
+        raise SystemExit("V79.7 PATCH ERROR: main shell not found")
+    body = main_match.group(2)
+    token_re = _re.compile(r"</?section\b[^>]*>", _re.I)
+    blocks = []
+    depth = 0
+    block_start = None
+    opening_tag = None
+    for token in token_re.finditer(body):
+        tag = token.group(0)
+        if tag.startswith("</"):
+            depth -= 1
+            if depth < 0:
+                raise SystemExit("V79.7 PATCH ERROR: unbalanced section tags")
+            if depth == 0 and block_start is not None:
+                line_start = body.rfind("\n", 0, block_start) + 1
+                start = line_start if not body[line_start:block_start].strip() else block_start
+                id_match = _re.search(r"\bid=[\"']([^\"']+)[\"']", opening_tag or "")
+                blocks.append({
+                    "id": id_match.group(1) if id_match else None,
+                    "start": start, "end": token.end(),
+                    "text": body[start:token.end()],
+                })
+                block_start = None
+                opening_tag = None
+        else:
+            if depth == 0:
+                block_start = token.start()
+                opening_tag = tag
+            depth += 1
+    if depth != 0 or not blocks:
+        raise SystemExit("V79.7 PATCH ERROR: incomplete top-level sections")
+    for left, right in zip(blocks, blocks[1:]):
+        if body[left["end"]:right["start"]].strip():
+            raise SystemExit("V79.7 PATCH ERROR: unexpected non-section content; refusing unsafe reorder")
+    priority = [
+        "workbenchSection", "answerCard", "homeSection", "summaryRow",
+        "finalActionSection", "topPick", "noBuyCard", "moneySection",
+        "buyFocusSection", "etfFocusSection", "scalpFocusSection",
+        "budgetTopSection", "resultsSection", "status", "cards",
+        "qualitySection", "sectorSection", "accumulationSection",
+        "surgeRadarSection", "liveSearchSection", "leaderSection",
+        "autoReportSection", "portfolioCenter", "autoStrategySection",
+        "strategyDashboardSection", "performanceSection", "feedbackSection",
+        "promptCenterSection", "settingsSection",
+    ]
+    by_id = {item["id"]: item for item in blocks if item["id"]}
+    ordered = [by_id[key] for key in priority if key in by_id]
+    used = {item["id"] for item in ordered}
+    ordered.extend(item for item in blocks if item["id"] not in used)
+    reordered = body[:blocks[0]["start"]] + "\n\n".join(
+        item["text"].strip("\n") for item in ordered
+    ) + body[blocks[-1]["end"]:]
+    html_text = html_text[:main_match.start(2)] + reordered + html_text[main_match.end(2):]
+    write("templates/index.html", html_text)
+
+reorder_dashboard_sections()
+
+# Recalculate the jump buttons when dynamic analysis expands or contracts the page.
+js_text=read("static/app.js")
+if "pageJumpResizeObserver" not in js_text:
+    js_text += """
+const pageJumpResizeObserver = (typeof ResizeObserver !== 'undefined' && document.querySelector('main.shell'))
+ ? new ResizeObserver(updatePageJumpVisibility) : null;
+if(pageJumpResizeObserver)pageJumpResizeObserver.observe(document.querySelector('main.shell'));
+"""
+    write("static/app.js", js_text)
+
+css_path = ROOT / "static/app.css"
+css_text = read("static/app.css")
+css_text += """
+/* V79.7.0 dashboard-first layout and consistent section rhythm. */
+main.shell{display:flex;flex-direction:column;gap:14px}
+main.shell>section{margin-top:0!important;margin-bottom:0!important;min-width:0}
+main.shell>section[id]{scroll-margin-top:88px}
+html{scroll-padding-top:88px}
+.fund-source a{color:#8fc7ff;text-decoration:none}
+@media(max-width:760px){
+ main.shell{gap:10px;padding:10px 10px 120px}
+ main.shell>section{min-width:0}
+ .page-jump{right:10px;bottom:calc(82px + env(safe-area-inset-bottom))}
+ .fund-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+"""
+write("static/app.css", css_text)
+
+# Version/cache bump for the isolated validation service only.
+for path in ("app.py","templates/index.html","static/app.js","static/sw.js","static/manifest.json","verify_v79.py"):
+    try:
+        value=read(path)
+    except FileNotFoundError:
+        continue
+    value=value.replace("V79.6.0","V79.7.0").replace("V79.5.0","V79.7.0")
+    value=value.replace("V78.17.0","V79.7.0").replace("v79.6.0-shell","v79.7.0-shell")
+    value=value.replace("v79.5.0-shell","v79.7.0-shell")
+    write(path,value)
+
+import py_compile
+py_compile.compile("public_fundamentals.py", doraise=True)
+py_compile.compile("leader_engine.py", doraise=True)
+print("V79.7.0 verified data provenance and dashboard-first layout applied")

@@ -141,3 +141,148 @@ def test_page_jump_buttons_and_source_grades_are_wired():
     assert "공식 공시자료" in js
     assert "보조/참고자료" in js
     assert "분기 성장 비교 보류" in js
+
+
+def _ifrs_facts():
+    return {
+        "facts": {
+            "ifrs-full": {
+                "Revenue": _fact("EUR", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 100, "6-K"),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 120, "6-K"),
+                ]),
+                "ProfitLossFromOperatingActivities": _fact("EUR", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 10, "6-K"),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 15, "6-K"),
+                ]),
+                "ProfitLoss": _fact("EUR", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 8, "6-K"),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 10, "6-K"),
+                ]),
+                "DilutedEarningsLossPerShare": _fact("EUR/shares", [
+                    _row("2023-07-01", "2023-09-30", "2023-11-01", 0.80, "6-K"),
+                    _row("2024-07-01", "2024-09-30", "2024-11-01", 0.90, "6-K"),
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 1.00, "6-K"),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 1.20, "6-K"),
+                ]),
+            }
+        }
+    }
+
+
+def test_sec_parser_supports_ifrs_local_currency_and_form_6k():
+    result = parse_sec_companyfacts(_ifrs_facts(), cik="1234", ticker="TEST")
+    assert result is not None
+    assert result["basis"] == "quarterly_yoy"
+    assert result["currency"] == "eur"
+    assert result["eps_type"] == "diluted"
+    assert result["revenue_yoy"] == pytest.approx(0.20)
+    assert result["operating_income_yoy"] == pytest.approx(0.50)
+    assert result["eps_yoy"] == pytest.approx(0.20)
+    assert result["same_quarter_verified"] is True
+
+
+def test_sec_parser_does_not_mix_metrics_with_same_end_but_different_start():
+    facts = {
+        "facts": {
+            "us-gaap": {
+                "RevenueFromContractWithCustomerExcludingAssessedTax": _fact("USD", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 100),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 120),
+                ]),
+                "OperatingIncomeLoss": _fact("USD", [
+                    _row("2024-01-15", "2024-03-31", "2024-05-01", 10),
+                    _row("2025-01-15", "2025-03-31", "2025-05-01", 15),
+                ]),
+                "EarningsPerShareDiluted": _fact("USD/shares", [
+                    _row("2023-07-01", "2023-09-30", "2023-11-01", 0.8),
+                    _row("2024-07-01", "2024-09-30", "2024-11-01", 0.9),
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 1.0),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 1.2),
+                ]),
+            }
+        }
+    }
+    result = parse_sec_companyfacts(facts, cik="1234", ticker="TEST")
+    assert result is not None
+    assert result["same_quarter_verified"] is False
+    assert result["basis"] == "partial_quarterly"
+    assert result["operating_income"] is None
+    assert result["operating_income_yoy"] is None
+
+
+def test_krx_preserves_zero_eps_and_dividends_but_omits_nonpositive_multiples(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import pandas as pd
+    from datetime import datetime, timezone
+    import public_fundamentals
+
+    fake_stock = SimpleNamespace(
+        get_market_fundamental=lambda start, end, ticker: pd.DataFrame(
+            [{"BPS": -10, "PER": -1, "PBR": 0, "EPS": 0,
+              "DIV": 0, "DPS": 0}],
+            index=[pd.Timestamp("2026-12-15")]
+        )
+    )
+    monkeypatch.setitem(sys.modules, "pykrx", SimpleNamespace(stock=fake_stock))
+    public_fundamentals._KRX_CACHE.clear()
+    result = public_fundamentals.fetch_krx_valuation(
+        "005930", now=datetime(2026, 12, 16, tzinfo=timezone.utc)
+    )
+    assert result["eps"] == 0
+    assert result["bps"] == -10
+    assert result["per"] is None
+    assert result["pbr"] is None
+    assert result["dividend_yield_pct"] == 0
+    assert result["dps"] == 0
+    assert result["fresh"] is True
+    assert result["verified"] is False
+
+
+def test_krx_snapshot_marks_old_observation_as_stale(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import pandas as pd
+    from datetime import datetime, timezone
+    import public_fundamentals
+
+    fake_stock = SimpleNamespace(
+        get_market_fundamental=lambda start, end, ticker: pd.DataFrame(
+            [{"BPS": 1000, "PER": 10, "PBR": 1, "EPS": 100,
+              "DIV": 2, "DPS": 20}],
+            index=[pd.Timestamp("2026-12-01")]
+        )
+    )
+    monkeypatch.setitem(sys.modules, "pykrx", SimpleNamespace(stock=fake_stock))
+    public_fundamentals._KRX_CACHE.clear()
+    result = public_fundamentals.fetch_krx_valuation(
+        "005930", now=datetime(2026, 12, 16, tzinfo=timezone.utc)
+    )
+    assert result["available"] is True
+    assert result["fresh"] is False
+    assert result["age_days"] == 15
+
+
+def test_leader_fundamental_gate_requires_verified_filing_and_published_at():
+    from leader_engine import financial_period_current
+    now = pd.Timestamp("2026-12-16T00:00:00Z")
+    valid = {
+        "verified": True, "basis": "quarterly_yoy",
+        "source": "SEC EDGAR CompanyFacts",
+        "period_end": "2026-09-30", "published_at": "2026-11-01",
+    }
+    assert financial_period_current(valid, now) is True
+    assert financial_period_current({**valid, "verified": False}, now) is False
+    assert financial_period_current({**valid, "published_at": None}, now) is False
+    assert financial_period_current({**valid, "basis": "partial_quarterly"}, now) is False
+    assert financial_period_current({**valid, "published_at": "2026-12-17"}, now) is False
+
+
+def test_dashboard_sections_put_market_summary_before_secondary_tools():
+    from pathlib import Path
+    html = Path("templates/index.html").read_text(encoding="utf-8")
+    assert html.index('id="homeSection"') < html.index('id="surgeRadarSection"')
+    assert html.index('id="summaryRow"') < html.index('id="leaderSection"')
+    assert html.index('id="buyFocusSection"') < html.index('id="resultsSection"')
+    assert html.index('id="resultsSection"') < html.index('id="portfolioCenter"')
