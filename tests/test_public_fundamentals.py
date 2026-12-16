@@ -69,3 +69,29 @@ def test_sec_parser_does_not_calculate_eps_growth_from_negative_prior_eps():
     result = parse_sec_companyfacts(facts, cik="1234", ticker="TEST")
     assert result is not None
     assert result["eps_yoy"] is None
+
+
+def test_krx_valuation_uses_public_fundamental_method_and_is_not_marked_official(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import pandas as pd
+    from datetime import datetime, timezone
+    import public_fundamentals
+
+    fake_stock = SimpleNamespace(
+        get_market_fundamental=lambda start, end, ticker: pd.DataFrame(
+            [{"BPS": 1000, "PER": 10.0, "PBR": 1.2, "EPS": 100,
+              "DIV": 2.5, "DPS": 25}],
+            index=[pd.Timestamp("2026-12-15")]
+        )
+    )
+    monkeypatch.setitem(sys.modules, "pykrx", SimpleNamespace(stock=fake_stock))
+    public_fundamentals._KRX_CACHE.clear()
+    result = public_fundamentals.fetch_krx_valuation(
+        "005930", now=datetime(2026, 12, 16, tzinfo=timezone.utc)
+    )
+    assert result is not None
+    assert result["available"] is True
+    assert result["verified"] is False
+    assert result["per"] == 10.0
+    assert result["eps"] == 100
