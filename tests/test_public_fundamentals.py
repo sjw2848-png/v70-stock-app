@@ -294,3 +294,74 @@ def test_dashboard_uses_actionable_first_css_order():
     assert "main.shell>#resultsSection{order:13}" in css
     assert "main.shell>#surgeRadarSection{order:19}" in css
     assert "main.shell>#portfolioCenter{order:23}" in css
+
+
+def test_msft_q1_fy2027_parser_matches_sec_10q_reported_values():
+    facts = {
+        "facts": {
+            "us-gaap": {
+                "RevenueFromContractWithCustomerExcludingAssessedTax": _fact("USD", [
+                    _row("2025-04-01", "2025-06-30", "2025-07-30", 76_441_000_000),
+                    _row("2026-04-01", "2026-06-30", "2026-07-29", 90_007_000_000),
+                    _row("2025-07-01", "2025-09-30", "2025-10-29", 77_673_000_000),
+                    _row("2026-07-01", "2026-09-30", "2026-10-28", 92_279_000_000),
+                ]),
+                "OperatingIncomeLoss": _fact("USD", [
+                    _row("2025-04-01", "2025-06-30", "2025-07-30", 34_323_000_000),
+                    _row("2026-04-01", "2026-06-30", "2026-07-29", 40_603_000_000),
+                    _row("2025-07-01", "2025-09-30", "2025-10-29", 37_961_000_000),
+                    _row("2026-07-01", "2026-09-30", "2026-10-28", 45_915_000_000),
+                ]),
+                "NetIncomeLoss": _fact("USD", [
+                    _row("2025-07-01", "2025-09-30", "2025-10-29", 27_747_000_000),
+                    _row("2026-07-01", "2026-09-30", "2026-10-28", 36_629_000_000),
+                ]),
+                "EarningsPerShareDiluted": _fact("USD/shares", [
+                    _row("2025-04-01", "2025-06-30", "2025-07-30", 3.65),
+                    _row("2026-04-01", "2026-06-30", "2026-07-29", 4.81),
+                    _row("2025-07-01", "2025-09-30", "2025-10-29", 3.72),
+                    _row("2026-07-01", "2026-09-30", "2026-10-28", 4.92),
+                ]),
+            }
+        }
+    }
+    result = parse_sec_companyfacts(facts, cik="0000789019", ticker="MSFT")
+    assert result is not None
+    assert result["verified"] is True
+    assert result["basis"] == "quarterly_yoy"
+    assert result["period_end"] == "2026-09-30"
+    assert result["published_at"] == "2026-10-28"
+    assert result["revenue"] == 92_279_000_000
+    assert result["revenue_yoy"] == pytest.approx(0.18804475, rel=1e-6)
+    assert result["operating_income"] == 45_915_000_000
+    assert result["operating_income_yoy"] == pytest.approx(0.20953083, rel=1e-6)
+    assert result["net_income"] == 36_629_000_000
+    assert result["eps_value"] == pytest.approx(4.92)
+    assert result["eps_yoy"] == pytest.approx(0.32258065, rel=1e-6)
+    assert result["previous_eps_yoy"] == pytest.approx(0.31780822, rel=1e-6)
+    assert result["same_quarter_verified"] is True
+
+
+def test_sec_parser_does_not_calculate_eps_growth_when_current_eps_is_negative():
+    facts = {
+        "facts": {
+            "us-gaap": {
+                "RevenueFromContractWithCustomerExcludingAssessedTax": _fact("USD", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 100),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 120),
+                ]),
+                "OperatingIncomeLoss": _fact("USD", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 10),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 15),
+                ]),
+                "EarningsPerShareDiluted": _fact("USD/shares", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 0.50),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", -0.25),
+                ])
+            }
+        }
+    }
+    result = parse_sec_companyfacts(facts, cik="1234", ticker="TEST")
+    assert result is not None
+    assert result["same_quarter_verified"] is True
+    assert result["eps_yoy"] is None

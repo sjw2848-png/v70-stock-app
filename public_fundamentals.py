@@ -197,8 +197,10 @@ def _yoy(records, current):
     )
     if prior["value"] == 0:
         return None
-    if current.get("unit", "").lower().find("shares") >= 0 and prior["value"] <= 0:
-        return None
+    if current.get("unit", "").lower().find("shares") >= 0:
+        # EPS growth is not meaningful when either comparison period is zero or negative.
+        if prior["value"] <= 0 or current["value"] <= 0:
+            return None
     return current["value"] / prior["value"] - 1.0
 
 
