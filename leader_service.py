@@ -10,6 +10,7 @@ import yfinance as yf
 import engine
 import market_calendar
 import auto_evidence
+import public_fundamentals
 from leader_engine import evaluate, rank_population, finite
 
 _CACHE = engine._TTLCache(90, maxsize=96)
@@ -42,12 +43,22 @@ def verified_evidence(code, market, now):
 
 
 def quarterly_fundamentals(code,market):
+    """Prefer filed SEC facts; Yahoo quarterly tables remain explicitly unverified."""
     def load():
+        if market == 'US':
+            official = public_fundamentals.fetch_us_sec_quarterly_fundamentals(code)
+            if (isinstance(official, dict) and official.get('verified') is True and
+                official.get('same_quarter_verified') is True and
+                official.get('basis') == 'quarterly_yoy' and
+                official.get('published_at')):
+                return official
+
+        # Secondary provider data may help explain a company, but it is never
+        # eligible to satisfy the verified quarterly-fundamentals gate.
         for symbol in engine._yahoo_symbol_candidates(code,market):
             try:
                 t=yf.Ticker(symbol);q=t.quarterly_income_stmt
                 if q is None or q.empty: continue
-                # Match the same quarter a year earlier, never blindly index column 4.
                 cols=sorted(q.columns,reverse=True)
                 latest=cols[0]
                 def growth(col,labels):
@@ -60,15 +71,15 @@ def quarterly_fundamentals(code,market):
                         if a is not None and b is not None and b>0: return a/b-1
                     return None
                 ni=finite(q.loc['Net Income',latest]) if 'Net Income' in q.index else None
-                out={'basis':'quarterly_yoy','period_end':pd.Timestamp(latest).isoformat(),
+                return {'basis':'secondary_unverified','verified':False,
+                     'period_end':pd.Timestamp(latest).isoformat(),
                      'source':f'https://finance.yahoo.com/quote/{symbol}/financials/',
                      'published_at':None,'revenue_yoy':growth(latest,['Total Revenue']),
                      'operating_income_yoy':growth(latest,['Operating Income']),
                      'eps_yoy':growth(latest,['Diluted EPS','Basic EPS']),
                      'previous_eps_yoy':growth(cols[1],['Diluted EPS','Basic EPS']) if len(cols)>1 else None,
                      'loss':ni<0 if ni is not None else None,
-                     'note':'현재 제공 분기표. 발표시점 이력 미확인; 과거 백테스트에 사용 금지'}
-                return out
+                     'note':'보조 공급자 분기표. 공식 공시·발표시점 미검증이므로 매수 재무 게이트 통과에 사용할 수 없음.'}
             except Exception: continue
         return {}
     return dict(_FUND.get_or_set(f'{market}:{code}',load,accept=lambda r:bool(r)))
