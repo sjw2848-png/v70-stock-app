@@ -143,20 +143,23 @@ def discover(market="ALL", limit=100, force=False):
             errors.append({"market": "US", "error": str(exc)[:200]})
             counts["US"] = {"listed": 0, "scope": "screener unavailable"}
     rows = []
+    # Keep the complete listing count, but bound expensive price-history analysis.
+    # The provider's listing order is retained as the initial discovery priority.
+    analysis_universe = universe[:max(100, min(300, limit * 2))]
     # Bound concurrent price history calls to protect provider limits.
     from concurrent.futures import ThreadPoolExecutor, as_completed
     with ThreadPoolExecutor(max_workers=6) as pool:
-        futures = [pool.submit(_rank_one, x) for x in universe]
+        futures = [pool.submit(_rank_one, x) for x in analysis_universe]
         for future in as_completed(futures):
             try:
                 rows.append(future.result())
             except Exception as exc:
                 errors.append({"market": "ETF", "error": str(exc)[:160]})
     rows.sort(key=lambda x: (x.get("score") is not None, x.get("score") or -1), reverse=True)
-    data = {"items": rows[:limit], "total_discovered": len(universe),
+    data = {"items": rows[:limit], "total_discovered": len(universe), "price_analysis_sample": len(analysis_universe),
             "counts": counts, "errors": errors,
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "scope_note": "국내는 ETF/KR 상장목록 스냅샷, 미국은 복수 Yahoo 스크리너의 제한 표본입니다. 전체 미국 ETF 전수목록이 아니며, 점수는 모멘텀 상대순위이지 매수확률이 아닙니다.",
+            "scope_note": "국내는 ETF/KR 상장목록 스냅샷, 미국은 복수 Yahoo 스크리너의 제한 표본입니다. 가격 분석은 목록 우선순위 기준 최대 300개이며 전체 미국 ETF 전수목록이 아닙니다. 점수는 모멘텀 상대순위이지 매수확률이 아닙니다.",
             "filters": {"market": market, "limit": limit}}
     with _LOCK:
         _CACHE[key] = {"at": time.time(), "data": data}
