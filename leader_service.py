@@ -168,6 +168,13 @@ def scan(candidates,limit=12,now=None):
             not pd.isna(at) and 0<=(pd.Timestamp(now)-at).total_seconds()<=86400):
             ctx.update(rs_scope='verified_full_universe',rs_percentile=rs,rs_sample=int(size))
         r=evaluate(code,m,frames.get(k),e,ctx,now)
+        gate_status={g.get('key'):g.get('status') for g in r.get('gates',[])}
+        r['quote_price']=e.get('quote_price')
+        r['quote_time']=e.get('quote_time')
+        r['quote_session']=e.get('quote_session')
+        r['quote_price_verified']=bool(gate_status.get('live_quote')=='PASS' and
+                                        gate_status.get('quote_alignment')=='PASS' and
+                                        finite(e.get('quote_price')) is not None)
         r['name']=c.get('name') or code;r['exchange']=c.get('exchange');r['seed_sources']=c.get('sources',[])
         r['auto_sources']=auto.get('auto_sources',[]);r['auto_errors']=auto.get('auto_errors',[])
         return r
