@@ -190,9 +190,12 @@ def evaluate(code, market, df, evidence=None, context=None, now=None):
     component('M', None if not isinstance(bm,bool) or not isinstance(industry,bool) else (.67*bm+.33*industry), '해당 시장 지수+업종 추세')
     f = e.get('fundamentals') or {}
     ft = timestamp(f.get('period_end')); pub = timestamp(f.get('published_at'))
-    financial_current = (f.get('basis') == 'quarterly_yoy' and f.get('source') and
-                         ft is not None and 0 <= (pd.Timestamp(now)-ft).days <= 150 and
-                         (pub is None or pub <= pd.Timestamp(now)))
+    financial_current = (f.get('basis') == 'quarterly_yoy' and
+                         f.get('verified') is True and
+                         f.get('same_quarter_verified') is True and
+                         f.get('source') and ft is not None and pub is not None and
+                         0 <= (pd.Timestamp(now)-ft).days <= 150 and
+                         pub <= pd.Timestamp(now))
     growth = [finite(f.get(k)) for k in ('revenue_yoy','operating_income_yoy','eps_yoy','previous_eps_yoy')]
     criteria = [.10,.20,.20,0] if market == 'KR' else [.25,.25,.25,0]
     fg = [None if v is None else v >= t for v,t in zip(growth,criteria)]
