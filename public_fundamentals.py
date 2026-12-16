@@ -19,7 +19,7 @@ SEC_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 SEC_USER_AGENT = os.environ.get(
     "SEC_USER_AGENT", "V70StockResearch/1.0 (public-data research dashboard)"
 )
-DART_PUBLIC_SEARCH_URL = "https://dart.fss.or.kr/dsab001/main.do"
+DART_PUBLIC_SEARCH_URL = "https://opendart.fss.or.kr/disclosureinfo/fnltt/singl/main.do"
 KRX_PUBLIC_DATA_URL = "https://data.krx.co.kr/contents/MDC/MAIN/main/index.cmd"
 _SEC_CACHE = {}
 _KRX_CACHE = {}
