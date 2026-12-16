@@ -1966,6 +1966,7 @@ def analyze_one(code, info, market, settings, fx, market_state):
         current_day_chg = (close / prev_close - 1) * 100 if prev_close else 0
         gap_pct = (open_p / prev_close - 1) * 100 if prev_close else 0
         recent5 = calc_return(df, 5)
+        recent20 = calc_return(df, 20)
 
         atr = calc_atr(df)
         atr_pct = atr / close * 100 if atr and close else 3.0
@@ -2221,6 +2222,8 @@ def analyze_one(code, info, market, settings, fx, market_state):
             'rvol_method': 'linear_pace_estimate' if session_progress < 1 else 'daily',
             'rvol_note': '시간비례 추정값: 동시간대 과거거래량 비교가 아님' if session_progress < 1 else '일봉 거래량 비교',
             'price_as_of': str(df.index[-1]),
+            'price_basis': 'last_completed_or_current_daily_bar',
+            'price_source': 'FinanceDataReader 우선 / Yahoo Finance 대체 경로 (개별 응답 제공사 식별 미지원)',
             'quote_timestamp_verified': False,
             'session_progress_pct': round(session_progress * 100, 1),
             'rsi': None if rsi is None else round(rsi, 1),
@@ -2229,6 +2232,7 @@ def analyze_one(code, info, market, settings, fx, market_state):
             'prev_day_pct': round(prev_day_chg, 2),
             'prev_close_krw': _safe_int(prev_close * krw_mult),
             'recent5_pct': round(recent5, 2),
+            'recent20_pct': round(recent20, 2),
             'ma5_krw': _safe_int(ma.get('ma5', 0) * krw_mult),
             'ma20_krw': _safe_int(ma.get('ma20', 0) * krw_mult),
             'vwap_proxy_krw': _safe_int(vwap_proxy * krw_mult),
