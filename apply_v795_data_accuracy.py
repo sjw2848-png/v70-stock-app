@@ -540,7 +540,11 @@ new_fund = """async function loadFundamentals(btn,body){
    html+='</div><small>KRX 기준일 '+escapeText(kv.as_of||'-')+' · '+escapeText(kv.source||'')+'</small>';
   }
   html+='<div class="fund-quality '+(d.quality_confirmed?'confirmed':'not-confirmed')+'">'+escapeText(d.quality_label||'')+'</div>';
-  html+='<div class="fund-source"><b>자료원:</b> '+escapeText(d.source||'미확인')+' · 기준일 '+escapeText(d.source_as_of||d.period_end||d.valuation_as_of||'-')+'</div>';
+  const sourceGrade=d.source_verified?'공식 공시자료':'보조/참고자료 · 원문 대조 필요';
+  const growthGrade=d.financial_growth_verified?'분기 성장 비교 가능':'분기 성장 비교 보류';
+  html+='<div class="fund-source"><b>자료원:</b> '+escapeText(d.source||'미확인')+' · '+sourceGrade+' · '+growthGrade+' · 기준일 '+escapeText(d.source_as_of||d.valuation_as_of||'-');
+  if(d.period_end)html+=' · 실적기간 종료 '+escapeText(d.period_end);
+  html+='</div>';
   if(d.source_note)html+='<small>'+escapeText(d.source_note)+'</small>';
   if(d.sec_fundamentals&&d.sec_fundamentals.source_url)html+='<p><a target="_blank" rel="noopener" href="'+escapeText(d.sec_fundamentals.source_url)+'">SEC 공식 XBRL 원문 ↗</a></p>';
   if(d.dart_url)html+='<p><a target="_blank" rel="noopener" href="'+escapeText(d.dart_url)+'">DART 공개 공시 직접 확인 ↗</a></p>';
