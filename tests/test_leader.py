@@ -18,7 +18,7 @@ def fixture(market='KR'):
     evidence={'adjustment_verified':True,'quote_time':now.isoformat(),'quote_session':'regular',
        'matched_volume':{'verified':True,'source':'test same-time fixture','as_of':now.isoformat(),'session':'regular','sample_days':20,'current':4e6,'historical_mean':2e6},
        'spread_pct':.1,'earnings_at':(now+timedelta(days=15)).isoformat(),
-       'fundamentals':{'basis':'quarterly_yoy','period_end':'2026-06-30','source':'test quarterly fixture','published_at':'2026-08-01','revenue_yoy':.3,'operating_income_yoy':.4,'eps_yoy':.4,'previous_eps_yoy':.3},
+       'fundamentals':{'basis':'quarterly_yoy','verified':True,'same_quarter_verified':True,'period_end':'2026-06-30','source':'test quarterly fixture','published_at':'2026-08-01','revenue_yoy':.3,'operating_income_yoy':.4,'eps_yoy':.4,'previous_eps_yoy':.3},
        'risk':{'verified':True,'source':'test official risk fixture','as_of':now.isoformat(),'flags':{k:False for k in PROFILES[market]['required_risks']}}}
     ctx={'benchmark_trend':True,'industry_trend':True,'rs_percentile':95,'rs_scope':'verified_full_universe','rs_sample':2000,'expected_session_date':'2026-09-28'}
     return now,frame,evidence,ctx
@@ -181,3 +181,24 @@ def test_us_has_no_fixed_25pct_korean_limit():
         v=df.Close.iloc[-2]*1.26;df.iloc[-1,0:4]=[v,v*1.5,v*.5,v]
         results[market]=next(g['status'] for g in evaluate('T',market,df,e,c,now)['gates'] if g['key']=='heat')
     assert results=={'KR':'FAIL','US':'PASS'}
+
+
+@pytest.mark.parametrize('field,value',[
+    ('verified',False),('same_quarter_verified',False),('published_at',None)
+])
+def test_unverified_or_unfiled_fundamentals_cannot_pass(field,value):
+    now,df,e,c=fixture('US')
+    e['fundamentals'][field]=value
+    r=evaluate('T','US',df,e,c,now)
+    gate=next(x for x in r['gates'] if x['key']=='fundamentals')
+    assert gate['status']=='UNKNOWN'
+    assert r['state']!='review'
+
+
+def test_secondary_provider_quarterly_data_cannot_pass():
+    now,df,e,c=fixture('US')
+    e['fundamentals'].update(basis='secondary_unverified',verified=False,
+                             same_quarter_verified=False,published_at=None)
+    r=evaluate('T','US',df,e,c,now)
+    assert next(x for x in r['gates'] if x['key']=='fundamentals')['status']=='UNKNOWN'
+    assert r['components']['F']['points'] is None
