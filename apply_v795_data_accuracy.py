@@ -366,7 +366,7 @@ public_wrapper = """def fetch_fundamentals(code: str, market: str):
             out['published_at'] = sec.get('published_at')
             out['basis'] = sec.get('basis')
             out['source_verified'] = True
-            out['financial_growth_verified'] = True
+            out['financial_growth_verified'] = bool(sec.get('verified') is True and sec.get('basis') == 'quarterly_yoy')
             out['sec_fundamentals'] = sec
             fs, fl, fr = build_fundamental_outlook(out)
             complete = all(sec.get(k) is not None for k in
