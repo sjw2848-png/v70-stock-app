@@ -103,7 +103,7 @@ def discover(market='ALL',min_change=2,min_kr_turnover=1e9,min_us_turnover=1e7,l
         rows=sorted([r for r in raw if r['market']==m],key=lambda r:r['change_pct'],reverse=True)
         unique={r['code']:r for r in reversed(rows)};rows=sorted(unique.values(),key=lambda r:r['change_pct'],reverse=True)
         threshold=min_us_turnover if m=='US' else min_kr_turnover
-        good=[r for r in rows if r['change_pct']>=min_change and r['turnover_native']>=threshold]
+        good=[r for r in rows if r['change_pct']>min_change and r['turnover_native']>=threshold]
         selected+=good[:limit]
         if not good:near += [{**r,'reference_only':True} for r in rows[:5]]
         counts[m]={'source_rows':len(rows),'qualified':len(good),'shown':min(len(good),limit)}
