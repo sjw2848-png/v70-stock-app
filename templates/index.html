@@ -423,6 +423,10 @@
       <details class="detail"><summary>숫자·지표 상세보기</summary><div class="detail-grid"></div><div class="reason"></div><div class="links"></div></details>
     </article>
   </template>
+  <div class="page-jump" aria-label="페이지 이동">
+    <button id="pageTopBtn" type="button" aria-label="페이지 맨 위로">↑ 상단</button>
+    <button id="pageBottomBtn" type="button" aria-label="페이지 맨 아래로">↓ 하단</button>
+  </div>
   <script>window.V709_CONFIG = { workflow: true, pinRequired: {{ 'true' if pin_required else 'false' }}, version: {{ version|tojson }} };</script>
   <script src="/static/app.js?v={{ version }}"></script>
   <script src="/static/market_leader.js?v={{ version }}"></script>
