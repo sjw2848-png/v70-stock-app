@@ -82,15 +82,15 @@ def _us_universe():
 def _rank_one(item):
     market, code = item["market"], item["code"]
     frame = engine._load_price(code, "ETF" if market == "KR" else "US")
-    if frame is None or frame.empty or "Close" not in frame or len(frame) < 60:
+    if frame is None or frame.empty or "Close" not in frame or len(frame) < 61:
         return {**item, "status": "insufficient_history", "score": None,
                 "note": "60거래일 미만 또는 가격자료 없음"}
     close = pd.to_numeric(frame["Close"], errors="coerce").dropna()
-    if len(close) < 60 or close.iloc[-60] <= 0 or close.iloc[-1] <= 0:
+    if len(close) < 61 or close.iloc[-61] <= 0 or close.iloc[-1] <= 0:
         return {**item, "status": "invalid_history", "score": None,
                 "note": "가격 이력 검증 실패"}
     r20 = float(close.iloc[-1] / close.iloc[-21] - 1) * 100 if len(close) >= 21 else None
-    r60 = float(close.iloc[-1] / close.iloc[-60] - 1) * 100
+    r60 = float(close.iloc[-1] / close.iloc[-61] - 1) * 100
     r5 = float(close.iloc[-1] / close.iloc[-6] - 1) * 100 if len(close) >= 6 else None
     ma20 = float(close.tail(20).mean())
     ma60 = float(close.tail(60).mean())
