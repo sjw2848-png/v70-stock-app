@@ -41,6 +41,8 @@ def test_sec_parser_uses_filed_quarter_data_and_yoy_comparisons():
     result = parse_sec_companyfacts(facts, cik="1234", ticker="TEST")
     assert result is not None
     assert result["verified"] is True
+    assert result["basis"] == "quarterly_yoy"
+    assert result["same_quarter_verified"] is True
     assert result["source"] == "SEC EDGAR CompanyFacts"
     assert result["revenue_yoy"] == pytest.approx(0.20)
     assert result["operating_income_yoy"] == 0.50
@@ -95,3 +97,32 @@ def test_krx_valuation_uses_public_fundamental_method_and_is_not_marked_official
     assert result["verified"] is False
     assert result["per"] == 10.0
     assert result["eps"] == 100
+
+
+def test_sec_parser_does_not_mix_revenue_and_operating_income_from_different_quarters():
+    facts = {
+        "facts": {
+            "us-gaap": {
+                "RevenueFromContractWithCustomerExcludingAssessedTax": _fact("USD", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 100),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 120),
+                ]),
+                "OperatingIncomeLoss": _fact("USD", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 10),
+                    _row("2024-10-01", "2024-12-31", "2025-02-01", 15),
+                ]),
+                "EarningsPerShareDiluted": _fact("USD/shares", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 1.0),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 1.2),
+                    _row("2023-07-01", "2023-09-30", "2023-11-01", 0.8),
+                    _row("2024-07-01", "2024-09-30", "2024-11-01", 0.9),
+                ]),
+            }
+        }
+    }
+    result = parse_sec_companyfacts(facts, cik="1234", ticker="TEST")
+    assert result is not None
+    assert result["basis"] == "partial_quarterly"
+    assert result["same_quarter_verified"] is False
+    assert result["operating_income"] is None
+    assert result["operating_income_yoy"] is None
