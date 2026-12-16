@@ -203,20 +203,22 @@ def parse_sec_companyfacts(companyfacts, cik=None, ticker=None):
     latest_rows = [x for x in (r, op, ni, ep) if x]
     period_end = max(x["end"] for x in latest_rows)
     published_at = max(x["filed"] for x in latest_rows)
-    revenue_yoy = _yoy(revenue, r)
-    operating_yoy = _yoy(operating, op)
-    eps_yoy = _yoy(eps, ep)
+    same_core_period = bool(r and op and ep and r["end"] == op["end"] == ep["end"] == period_end)
+
+    revenue_yoy = _yoy(revenue, r) if r and r["end"] == period_end else None
+    operating_yoy = _yoy(operating, op) if op and op["end"] == period_end else None
+    eps_yoy = _yoy(eps, ep) if ep and ep["end"] == period_end else None
 
     eps_periods = sorted({x["end"] for x in eps}, reverse=True)
     previous_eps_yoy = None
-    if len(eps_periods) > 1:
+    if same_core_period and len(eps_periods) > 1:
         previous = _latest([x for x in eps if x["end"] == eps_periods[1]])
         previous_eps_yoy = _yoy(eps, previous)
 
-    revenue_value = r["value"] if r else None
-    operating_value = op["value"] if op else None
-    net_value = ni["value"] if ni else None
-    eps_value = ep["value"] if ep else None
+    revenue_value = r["value"] if r and r["end"] == period_end else None
+    operating_value = op["value"] if op and op["end"] == period_end else None
+    net_value = ni["value"] if ni and ni["end"] == period_end else None
+    eps_value = ep["value"] if ep and ep["end"] == period_end else None
     operating_margin = (
         operating_value / revenue_value
         if operating_value is not None and revenue_value not in (None, 0)
@@ -227,12 +229,13 @@ def parse_sec_companyfacts(companyfacts, cik=None, ticker=None):
         if net_value is not None and revenue_value not in (None, 0)
         else None
     )
-    source_url = (
-        SEC_FACTS_URL.format(cik=str(cik).zfill(10))
-        if cik else None
+    complete = bool(
+        same_core_period and revenue_yoy is not None and operating_yoy is not None
+        and eps_yoy is not None and previous_eps_yoy is not None
     )
+    source_url = SEC_FACTS_URL.format(cik=str(cik).zfill(10)) if cik else None
     return {
-        "basis": "quarterly_yoy",
+        "basis": "quarterly_yoy" if complete else "partial_quarterly",
         "verified": True,
         "ticker": ticker,
         "cik": str(cik).zfill(10) if cik else None,
@@ -252,7 +255,8 @@ def parse_sec_companyfacts(companyfacts, cik=None, ticker=None):
         "loss": net_value < 0 if net_value is not None else None,
         "operating_margin": operating_margin,
         "profit_margin": profit_margin,
-        "note": "SEC 제출 XBRL 분기 자료. 기간 종료일과 공시 접수일을 별도로 표시합니다.",
+        "same_quarter_verified": same_core_period,
+        "note": "SEC 제출 XBRL 분기 자료. 매출·영업이익·EPS의 기간이 일치하는 경우에만 분기 성장성 판정에 사용합니다.",
     }
 
 
