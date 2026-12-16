@@ -32,6 +32,8 @@ def test_sec_parser_uses_filed_quarter_data_and_yoy_comparisons():
                 "EarningsPerShareDiluted": _fact("USD/shares", [
                     _row("2023-07-01", "2023-09-30", "2023-11-01", 0.80),
                     _row("2024-07-01", "2024-09-30", "2024-11-01", 0.90),
+                    _row("2023-10-01", "2023-12-31", "2024-02-01", 0.80),
+                    _row("2024-10-01", "2024-12-31", "2025-02-01", 0.90),
                     _row("2024-01-01", "2024-03-31", "2024-05-01", 1.00),
                     _row("2025-01-01", "2025-03-31", "2025-05-01", 1.20),
                 ]),
@@ -162,6 +164,8 @@ def _ifrs_facts():
                 "DilutedEarningsLossPerShare": _fact("EUR/shares", [
                     _row("2023-07-01", "2023-09-30", "2023-11-01", 0.80, "6-K"),
                     _row("2024-07-01", "2024-09-30", "2024-11-01", 0.90, "6-K"),
+                    _row("2023-10-01", "2023-12-31", "2024-02-01", 0.70, "6-K"),
+                    _row("2024-10-01", "2024-12-31", "2025-02-01", 0.80, "6-K"),
                     _row("2024-01-01", "2024-03-31", "2024-05-01", 1.00, "6-K"),
                     _row("2025-01-01", "2025-03-31", "2025-05-01", 1.20, "6-K"),
                 ]),
@@ -265,6 +269,7 @@ def test_krx_snapshot_marks_old_observation_as_stale(monkeypatch):
 
 
 def test_leader_fundamental_gate_requires_verified_filing_and_published_at():
+    import pandas as pd
     from leader_engine import financial_period_current
     now = pd.Timestamp("2026-12-16T00:00:00Z")
     valid = {

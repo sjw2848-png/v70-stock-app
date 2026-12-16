@@ -266,11 +266,14 @@ def parse_sec_companyfacts(companyfacts, cik=None, ticker=None):
 
     previous_eps_yoy = None
     if same_core_period:
-        previous_periods = sorted(
-            {x["end"] for x in eps if x["end"] < ep["end"]}, reverse=True
-        )
-        if previous_periods:
-            previous = _latest([x for x in eps if x["end"] == previous_periods[0]])
+        previous_quarters = [
+            x for x in eps
+            if x["end"] < ep["end"]
+            and 60 <= (ep["end"] - x["end"]).days <= 140
+        ]
+        if previous_quarters:
+            previous_end = max(x["end"] for x in previous_quarters)
+            previous = _latest([x for x in eps if x["end"] == previous_end])
             previous_eps_yoy = _yoy(eps, previous)
 
     revenue_value = r["value"] if revenue_current else None
@@ -329,6 +332,31 @@ def parse_sec_companyfacts(companyfacts, cik=None, ticker=None):
         "same_quarter_verified": same_core_period,
         "note": "SEC XBRL 분기 공시. 미국 GAAP/IFRS 태그와 통화를 구분하고, 매출·영업이익·EPS의 시작일과 종료일이 일치할 때만 분기 성장성 판정에 사용합니다.",
     }
+
+
+
+def fetch_us_sec_quarterly_fundamentals(ticker):
+    """Fetch US GAAP/IFRS CompanyFacts without an API key."""
+    match = lookup_sec_cik(ticker)
+    if not match:
+        return None
+    cik = match["cik"]
+    url = SEC_FACTS_URL.format(cik=cik)
+
+    def load():
+        return _sec_json(url)
+
+    try:
+        facts = _cached(_SEC_CACHE, "facts:" + cik, _SEC_TTL, load)
+        parsed = parse_sec_companyfacts(facts, cik=cik, ticker=match["ticker"])
+        if parsed:
+            parsed["company_name"] = match["title"]
+            parsed["user_agent_configured"] = SEC_USER_AGENT_CONFIGURED
+            if not SEC_USER_AGENT_CONFIGURED:
+                parsed["note"] += " SEC_USER_AGENT 환경변수에 운영자 연락처를 포함하는 설정을 권장합니다."
+        return parsed
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return None
 
 
 def fetch_krx_valuation(ticker, now=None):
