@@ -398,12 +398,13 @@ public_wrapper = """def fetch_fundamentals(code: str, market: str):
     out['outlook_label'] = '분기 재무성장 공식 검증 대기'
     if krx:
         out['krx_valuation'] = krx
-        out['source'] = 'KRX 공개 밸류에이션 + Yahoo Finance 보조 실적'
-        out['source_verified'] = True
+        out['source'] = 'KRX 기반 참고 가치지표 (pykrx) + Yahoo Finance 보조 실적'
+        out['source_verified'] = False
+        out['valuation_available'] = bool(krx.get('available'))
         out['source_as_of'] = krx.get('as_of')
         out['valuation_source'] = krx.get('source')
         out['valuation_as_of'] = krx.get('as_of')
-        out['quality_label'] = 'KRX 가치지표 확인 · 분기 실적 원문 확인 필요'
+        out['quality_label'] = 'KRX 기반 참고 가치지표 수신 · 분기 실적 원문 확인 필요'
         out['source_note'] = krx.get('note')
     else:
         out['source'] = 'Yahoo Finance (보조자료; KRX 가치지표 미확인)'
@@ -530,8 +531,8 @@ new_fund = """async function loadFundamentals(btn,body){
   html+='</div>';
   if(Object.keys(kv).length){
    html+='<div class="fund-grid">';
-   html+='<div>KRX PER<b>'+escapeText(raw(kv.per))+'</b></div>';
-   html+='<div>KRX PBR<b>'+escapeText(raw(kv.pbr))+'</b></div>';
+   html+='<div>KRX 참고 PER<b>'+escapeText(raw(kv.per))+'</b></div>';
+   html+='<div>KRX 참고 PBR<b>'+escapeText(raw(kv.pbr))+'</b></div>';
    html+='<div>KRX EPS<b>'+escapeText(money(kv.eps))+'</b></div>';
    html+='<div>KRX BPS<b>'+escapeText(money(kv.bps))+'</b></div>';
    html+='<div>배당수익률<b>'+escapeText(kv.dividend_yield_pct===null||kv.dividend_yield_pct===undefined?'-':raw(kv.dividend_yield_pct)+'%')+'</b></div>';
