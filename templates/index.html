@@ -115,6 +115,15 @@
       <div id="leaderStatus" class="status compact">주도주 탐색을 누르면 현재 후보군을 분석합니다.</div><div id="leaderSummary" class="report-summary"></div><div id="leaderList"></div>
     </section>
 
+    <section class="card etf-discovery-panel" id="etfDiscoverySection">
+      <div class="section-title-row"><div><b>🧺 국내·미국 ETF 전체 탐색</b><span>상장목록·스크리너를 넓게 수집하고 5·20·60일 모멘텀으로 상대순위 표시</span></div></div>
+      <div class="report-controls"><select id="etfDiscoveryMarket"><option value="ALL">한국 + 미국</option><option value="KR">국내 ETF</option><option value="US">미국 ETF</option></select><select id="etfDiscoveryLimit"><option value="50">상위 50개</option><option value="100" selected>상위 100개</option><option value="200">상위 200개</option><option value="300">최대 300개</option></select><button id="etfDiscoveryBtn" class="primary" type="button">ETF 탐색 실행</button></div>
+      <div id="etfDiscoveryStatus" class="status compact">국내 ETF 상장목록과 미국 복수 스크리너를 조회합니다.</div>
+      <div id="etfDiscoverySummary" class="report-summary"></div>
+      <div id="etfDiscoveryList" class="etf-discovery-list"></div>
+      <p class="quality-note">국내는 FinanceDataReader ETF/KR 상장목록 기준입니다. 미국은 Yahoo 복수 스크리너의 제한 표본으로 전체 ETF 전수목록이 아닙니다. 점수는 20·60일 모멘텀과 이동평균 정렬을 합산한 상대순위이며 수익확률이나 매수신호가 아닙니다.</p>
+    </section>
+
     <section class="auto-report card" id="autoReportSection">
       <div class="section-title-row"><div><b>📑 오늘의 자동 종목 리포트</b><span>급등주 · V78 매수검토 후보 · 관심종목을 한 번에 모아 15개 분석 관점을 자동 리포트로 정리합니다</span></div></div>
       <div class="report-controls">
