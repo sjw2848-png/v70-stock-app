@@ -126,3 +126,18 @@ def test_sec_parser_does_not_mix_revenue_and_operating_income_from_different_qua
     assert result["same_quarter_verified"] is False
     assert result["operating_income"] is None
     assert result["operating_income_yoy"] is None
+
+
+def test_page_jump_buttons_and_source_grades_are_wired():
+    from pathlib import Path
+    html = Path("templates/index.html").read_text(encoding="utf-8")
+    js = Path("static/app.js").read_text(encoding="utf-8")
+    css = Path("static/app.css").read_text(encoding="utf-8")
+    assert 'id="pageTopBtn"' in html
+    assert 'id="pageBottomBtn"' in html
+    assert "window.scrollTo({top:0,behavior:'smooth'})" in js
+    assert "window.scrollTo({top:document.documentElement.scrollHeight,behavior:'smooth'})" in js
+    assert ".page-jump{position:fixed" in css
+    assert "공식 공시자료" in js
+    assert "보조/참고자료" in js
+    assert "분기 성장 비교 보류" in js
