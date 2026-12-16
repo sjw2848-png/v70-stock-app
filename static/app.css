@@ -169,3 +169,17 @@
 .buy-market-lanes{display:grid;gap:9px;margin-top:9px}.buy-market-lane{min-width:0;border:1px solid #20354b;border-radius:12px;background:#08121e;padding:9px}.buy-lane-title{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:7px}.buy-lane-title b{font-size:11px;color:#e8eef7}.buy-lane-title span{font-size:9px;color:#7f93a9}.buy-market-list{display:grid;gap:7px}.buy-market-item{border:1px solid #2b4057;border-radius:11px;background:#0b1725;padding:9px;min-width:0}.buy-market-item.market-item-buy{border-color:#1d8d5d;background:#0a261d}.buy-market-item.market-item-queue{border-color:#8b711a;background:#282207}.buy-market-item.market-item-watch{border-color:#6e5e21;background:#1d1a0b}.buy-market-item.market-item-surge{border-color:#8a4d29;background:#23150d}.buy-market-item-head{display:flex;align-items:center;gap:6px;min-width:0}.buy-market-item-head span{font-size:10px;font-weight:900;color:#f5d76e}.buy-market-item-head b{font-size:12px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.buy-market-item-head em{margin-left:auto;font-style:normal;font-size:10px;font-weight:900;color:#8be7bc;white-space:nowrap}.market-item-surge .buy-market-item-head em{color:#fdba74}.buy-market-item>strong{display:block;margin-top:6px;font-size:10px;color:#d8e3ef}.buy-market-item-kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:7px}.buy-market-item-kpi span{font-size:8px;color:#7f94ab;background:rgba(2,6,23,.48);border-radius:7px;padding:5px;min-width:0}.buy-market-item-kpi b{display:block;margin-top:2px;font-size:9px;color:#f8fafc;overflow:hidden;text-overflow:ellipsis}.buy-market-item small{display:block;margin-top:6px;color:#8295aa;font-size:9px;line-height:1.4}.buy-market-item .market-surge-analyze{margin-top:7px;width:100%}.buy-market-empty{padding:10px;text-align:center;border:1px dashed #2b4057;border-radius:9px;color:#71869d;font-size:9px}
 @media(max-width:980px){.buy-market-grid{grid-template-columns:1fr}}
 @media(max-width:520px){.buy-market-panel{padding:10px}.buy-market-item-kpi{grid-template-columns:1fr 1fr}.buy-market-header{align-items:center}.buy-market-header strong{font-size:9px}}
+
+
+/* V79.9 ETF universe discovery */
+.etf-discovery-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:12px}
+.etf-discovery-item{border:1px solid var(--line);border-radius:14px;padding:12px;background:rgba(17,31,52,.72);min-width:0}
+.etf-discovery-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:9px}
+.etf-discovery-head b{font-size:14px;line-height:1.45}
+.etf-discovery-head small{display:block;color:var(--muted);font-size:11px;font-weight:500}
+.etf-discovery-head strong{color:var(--blue);white-space:nowrap}
+.etf-discovery-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.etf-discovery-kpis span{display:flex;flex-direction:column;gap:3px;background:rgba(5,12,23,.55);border-radius:8px;padding:7px 5px;color:var(--muted);font-size:10px}
+.etf-discovery-kpis b{font-size:12px;color:var(--text)}
+.etf-discovery-item .quality-note{display:block;line-height:1.5;margin:8px 0}
+.etf-discovery-item button{width:100%;margin-top:5px}
