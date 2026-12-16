@@ -385,6 +385,8 @@ def build_sector_analytics(results):
         if not n: continue
         avg_m=float(np.mean([_safe_float(x.get('momentum'),0) for x in items]))
         avg_r5=float(np.mean([_safe_float(x.get('recent5_pct'),0) for x in items]))
+        avg_r20=float(np.mean([_safe_float(x.get('recent20_pct'),0) for x in items]))
+        acceleration=avg_r5-(avg_r20/4.0)
         avg_rvol=float(np.mean([_safe_float(x.get('rvol'),1) for x in items]))
         breadth=100.0*sum(1 for x in items if x.get('above_ma20'))/n
         buy_count=sum(1 for x in items if x.get('opportunity_eligible') and x.get('qty',0)>0 and not x.get('hard_block'))
@@ -392,7 +394,8 @@ def build_sector_analytics(results):
         turnover=sum(_safe_float(x.get('trading_value_krw'),0) for x in items)
         score=np.clip(avg_m*0.45 + np.clip(avg_r5+5,0,15)*1.4 + np.clip(avg_rvol,0,3)*8 + breadth*0.20, 0, 100)
         label='🔥 강함' if score>=72 else ('🟡 보통' if score>=52 else '⚪ 약함')
-        ranking.append({'sector':sec,'major':SECTOR_MAJOR_MAP.get(sec,'기타'),'score':round(float(score),1),'label':label,'count':n,'avg_momentum':round(avg_m,1),'avg_5d':round(avg_r5,2),'avg_rvol':round(avg_rvol,2),'breadth_pct':round(breadth,1),'buy_count':buy_count,'long_quality_count':long_count,'trading_value_krw':_safe_int(turnover)})
+        rotation='상승 가속' if avg_r20>0 and acceleration>0 else ('상승 둔화' if avg_r20>0 else ('하락 완화' if acceleration>0 else '하락 지속'))
+        ranking.append({'sector':sec,'major':SECTOR_MAJOR_MAP.get(sec,'기타'),'score':round(float(score),1),'label':label,'count':n,'avg_momentum':round(avg_m,1),'avg_5d':round(avg_r5,2),'avg_20d':round(avg_r20,2),'acceleration_5d_vs_20d':round(acceleration,2),'rotation':rotation,'avg_rvol':round(avg_rvol,2),'breadth_pct':round(breadth,1),'buy_count':buy_count,'long_quality_count':long_count,'trading_value_krw':_safe_int(turnover)})
         leader_sorted=sorted(items,key=lambda x: (_safe_float(x.get('momentum'),0)+min(_safe_float(x.get('rvol'),1),4)*7+_safe_float(x.get('recent5_pct'),0)+_safe_float(x.get('attention_score'),0)*0.25),reverse=True)
         for idx,x in enumerate(leader_sorted):
             x['sector_rank']=idx+1
