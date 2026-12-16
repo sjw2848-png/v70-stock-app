@@ -1,0 +1,50 @@
+name: V79.9 investment research tests
+
+on:
+  pull_request:
+    branches: [main, v79-7-data-accuracy]
+  push:
+    branches: [main, v79-7-data-accuracy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Compile Python sources
+        run: python -m compileall -q .
+      - name: Run complete Python test suite
+        run: PYTHONPATH=. pytest -q tests
+
+  javascript-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/package.json
+      - name: Install UI test dependencies
+        run: npm install --prefix tests --no-audit --no-fund
+      - name: Check JavaScript syntax
+        run: |
+          node --check static/app.js
+          node --check static/market_leader.js
+          node --check static/workbench.js
+      - name: Run DOM smoke tests
+        run: npm test --prefix tests
