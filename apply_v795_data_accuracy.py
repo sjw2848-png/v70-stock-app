@@ -783,9 +783,9 @@ if "def financial_period_current(" not in leader_text:
 
 """
     leader_text = leader_text.replace("def momentum(df):", helper + "def momentum(df):")
-gate_pattern = r"(?ms)^    financial_current\\s*=.*?(?=^    growth\\s*=)"
+gate_pattern = r"(?ms)^    financial_current\s*=.*?(?=^    growth\s*=)"
 leader_text, gate_count = _re.subn(
-    gate_pattern, "    financial_current = financial_period_current(f, now)\\n",
+    gate_pattern, "    financial_current = financial_period_current(f, now)\n",
     leader_text, count=1
 )
 if gate_count != 1 and "financial_current = financial_period_current(f, now)" not in leader_text:
