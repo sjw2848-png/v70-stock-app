@@ -295,7 +295,7 @@ def fetch_krx_valuation(ticker, now=None):
     def load():
         try:
             from pykrx import stock
-            frame = stock.get_market_fundamental_by_date(
+            frame = stock.get_market_fundamental(
                 start.strftime("%Y%m%d"), end.strftime("%Y%m%d"), code
             )
             if frame is None or frame.empty:
@@ -321,10 +321,12 @@ def fetch_krx_valuation(ticker, now=None):
             return {
                 **values,
                 "as_of": as_of,
-                "verified": True,
-                "source": "KRX 공개 밸류에이션 (pykrx 경유)",
+                "verified": False,
+                "available": True,
+                "source_type": "secondary_public_scrape",
+                "source": "KRX 공개데이터 스크래핑 (pykrx 경유; 참고용)",
                 "source_url": KRX_PUBLIC_DATA_URL,
-                "note": "PER/PBR/EPS/BPS/배당 지표 기준. 분기 손익·현금흐름 전체를 의미하지 않습니다.",
+                "note": "제3자 pykrx가 KRX/Naver 공개자료를 수집한 참고값입니다. 제공처 원자료와 차이가 있을 수 있으며, PER/PBR/EPS/BPS/DIV/DPS만 제공합니다. 분기 손익·현금흐름 전체를 의미하지 않습니다.",
             }
         except Exception:
             return None
