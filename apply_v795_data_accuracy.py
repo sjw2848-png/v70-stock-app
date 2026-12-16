@@ -472,7 +472,7 @@ new_quarterly = """def quarterly_fundamentals(code,market):
                         if a is not None and b is not None and b>0: return a/b-1
                     return None
                 ni=finite(q.loc['Net Income',latest]) if 'Net Income' in q.index else None
-                out={'basis':'quarterly_yoy','verified':False,'period_end':pd.Timestamp(latest).isoformat(),
+                out={'basis':'secondary_unverified','verified':False,'period_end':pd.Timestamp(latest).isoformat(),
                      'source':f'https://finance.yahoo.com/quote/{symbol}/financials/',
                      'published_at':None,'revenue_yoy':growth(latest,['Total Revenue']),
                      'operating_income_yoy':growth(latest,['Operating Income']),
@@ -496,10 +496,6 @@ rep("leader_service.py",
 rep("leader_service.py",
     "        r['auto_sources']=auto.get('auto_sources',[]);r['auto_errors']=auto.get('auto_errors',[])\n",
     "        r['auto_sources']=auto.get('auto_sources',[]);r['auto_errors']=auto.get('auto_errors',[])\n        r['krx_valuation']=e.get('krx_valuation') or (e.get('fundamentals') or {}).get('krx_valuation')\n        r['fundamentals_verified']=bool((e.get('fundamentals') or {}).get('verified') is True)\n")
-
-rep("leader_engine.py",
-    "    financial_current = (f.get('basis') == 'quarterly_yoy' and f.get('source') and\n                         ft is not None and 0 <= (pd.Timestamp(now)-ft).days <= 150 and\n                         (pub is None or pub <= pd.Timestamp(now)))",
-    "    financial_current = (f.get('verified') is True and f.get('basis') == 'quarterly_yoy' and\n                         f.get('source') and ft is not None and pub is not None and\n                         0 <= (pd.Timestamp(now)-ft).days <= 150 and pub <= pd.Timestamp(now))")
 
 # Replace the old fundamentals renderer with a provenance-aware renderer.
 import re as _re
