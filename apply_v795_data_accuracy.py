@@ -182,9 +182,11 @@ rep("engine.py", """        if data_quality['score'] < 65 and held_price <= 0:
             qty = 0
             decision = '데이터 품질 부족으로 신규진입 보류'
         elif safety['hard_block'] and held_price <= 0:
-""", """        if not market_data.get('price_data_ready') and held_price <= 0:
+""", """        if not market_data.get('price_data_ready'):
             qty = 0
-            if not market_data.get('daily_fresh'):
+            if held_price > 0:
+                decision = '가격 자료 검증 미완료로 보유 대응 판단 보류'
+            elif not market_data.get('daily_fresh'):
                 decision = '최신 일봉 미확인으로 신규진입 보류'
             elif not market_data.get('adjustment_verified'):
                 decision = '수정주가 미검증으로 신규진입 보류'
@@ -301,6 +303,41 @@ rep("static/app.js",
     "const md=item.market_data||{};const rows=[['가격 공급원',String(md.provider||'미확인')+' · '+String(md.symbol||item.code||'-')],['일봉 기준일',String(md.last_bar_date||item.price_as_of||'-')+' · '+String(md.status_label||'상태 미확인')],['일봉 최신성',md.reason||'-'],['수정주가',String(md.adjustment_verified?'검증':'미확인')+' · '+String(md.adjustment_status||'-')],['실시간 시세',md.quote_status||'주도주 검증 전'],['환율 검증',item.market==='US'?(String(item.fx_evidence?.verified?'확인':'미확인')+' · '+String(item.fx_evidence?.source||'-')+' · '+String(item.fx_evidence?.as_of||'-')):'해당 없음'],['분석 구분',item.analysis_origin_label||'자동 스캐너'],['시장 국면',item.market_regime||'-'],")
 rep("static/app.js",
     "const g=String(item.grade||'C'),q=Number(item.qty||0),r=Number(item.rrr||0),m=Number(item.momentum||0),o=Number(item.opportunity_score||0),rank=Number(item.buyable_rank||0),sess=sessionForItem(item);",
-    "const md=item.market_data||{};if(md.status&&!md.daily_fresh)return{level:'red',text:'🔴 일봉 갱신 확인 필요 · 신규진입 보류',why:[md.reason||'최신 완료 일봉을 확인하지 못했습니다.','출처 '+(md.provider||'미확인')+' · 기준일 '+(md.last_bar_date||'-')]};if(md.status&&!md.adjustment_verified)return{level:'red',text:'🔴 수정주가 미검증 · 신규진입 보류',why:['배당·분할 등 기업행동 조정 자료가 확인되지 않았습니다.','가격 출처 '+(md.provider||'미확인')+' · '+(md.adjustment_status||'-')]};if(md.price_data_ready===false&&item.market==='US'&&md.fx_verified===false)return{level:'red',text:'🔴 환율 미검증 · 미국 종목 신규진입 보류',why:['환율 출처 '+(md.fx_source||'미확인')+' · 기준시각 '+(md.fx_as_of||'미확인')]};const g=String(item.grade||'C'),q=Number(item.qty||0),r=Number(item.rrr||0),m=Number(item.momentum||0),o=Number(item.opportunity_score||0),rank=Number(item.buyable_rank||0),sess=sessionForItem(item);")
+    "const md=item.market_data||{};if(md.status&&!md.daily_fresh)return{level:'red',text:'🔴 일봉 갱신 확인 필요 · 신규진입 보류',why:[md.reason||'최신 완료 일봉을 확인하지 못했습니다.','출처 '+(md.provider||'미확인')+' · 기준일 '+(md.last_bar_date||'-')]};if(md.status&&!md.adjustment_verified)return{level:'red',text:'🔴 수정주가 미검증 · 신규진입 보류',why:['배당·분할 등 기업행동 조정 자료가 확인되지 않았습니다.','가격 출처 '+(md.provider||'미확인')+' · '+(md.adjustment_status||'-')]};if(md.price_data_ready===false&&item.market==='US'&&md.fx_verified===false)return{level:'red',text:'🔴 환율 미검증 · 미국 종목 신규진입 보류',why:['환율 출처 '+(md.fx_source||'미확인')+' · 기준시각 '+(md.fx_as_of||'미확인')]};if(md.price_data_ready===false)return{level:'red',text:'🔴 가격 자료 검증 미완료 · 신규진입 보류',why:[md.reason||'가격 자료 검증 조건을 통과하지 못했습니다.','수정주가 '+(md.adjustment_status||'미확인')+' · 공급원 '+(md.provider||'미확인')]};const g=String(item.grade||'C'),q=Number(item.qty||0),r=Number(item.rrr||0),m=Number(item.momentum||0),o=Number(item.opportunity_score||0),rank=Number(item.buyable_rank||0),sess=sessionForItem(item);")
+
+
+rep("engine.py", """        held_action = build_held_action(
+            held_price, held_qty, close_krw, momentum, rsi, grade,
+            _safe_int(ma.get('ma20', 0) * krw_mult), _safe_int(stop1 * krw_mult), qty,
+            rvol=rvol, flow_score=flow_proxy.get('score',50)
+        )
+""", """        held_action = build_held_action(
+            held_price, held_qty, close_krw, momentum, rsi, grade,
+            _safe_int(ma.get('ma20', 0) * krw_mult), _safe_int(stop1 * krw_mult), qty,
+            rvol=rvol, flow_score=flow_proxy.get('score',50)
+        )
+        if held_action and not market_data.get('price_data_ready'):
+            held_action['action'] = '⏳ 가격자료 검증 대기'
+            held_action['reason'] = '최신 일봉·수정주가·환율 검증이 끝나지 않아 손익 및 보유 대응 판단을 보류합니다.'
+            held_action['pnl_pct'] = None
+            held_action['pnl_krw'] = None
+            held_action['market_value_krw'] = None
+            held_action['add_qty'] = 0
+            held_action['loss_stage'] = '검증 대기'
+            held_action['trend_broken'] = None
+            held_action['avg_recovery_pct'] = None
+            held_action['recovery_steps'] = ['가격 공급원과 일봉 기준일 확인', '수정주가 또는 환율 검증 완료 대기', '별도 실시간 시세 확인 후 보유 대응 재평가']
+""")
+
+
+# Add data-quality counters to the top analysis status strip.
+tick = chr(96)
+dollar = chr(36)
+old_status = "$('updatedAt').textContent=" + tick + "마지막 분석: " + dollar + "{dateLabel(data.generated_at)}" + dollar + "{restored?' · 저장된 결과':''} · 기준통과 " + dollar + "{data.summary?.qualified_buy_count??0} / 배정 " + dollar + "{data.summary?.buyable_count??0} / 근접 " + dollar + "{data.summary?.near_buy_count??0}" + tick + ";"
+new_status = "const dq=data.data_quality_summary||data.summary?.data_quality_summary||{};$('updatedAt').textContent='마지막 분석: '+dateLabel(data.generated_at)+(restored?' · 저장된 결과':'')+' · 최신 일봉 '+(dq.fresh_daily??0)+'/'+(data.summary?.valid??0)+' · 수정주가 확인 '+(dq.adjustment_verified??0)+' · 가격자료 준비 '+(dq.price_data_ready??0)+' · 실시간 검증 '+(dq.live_quote_verified??0);"
+if old_status in read("static/app.js"):
+    rep("static/app.js", old_status, new_status)
+else:
+    print("V79.5 UI summary label not found; per-symbol evidence remains available")
 
 print("V79.5.0 data-accuracy patch applied")
