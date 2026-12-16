@@ -1,3 +1,4 @@
+import pytest
 from public_fundamentals import parse_sec_companyfacts
 
 
@@ -41,10 +42,10 @@ def test_sec_parser_uses_filed_quarter_data_and_yoy_comparisons():
     assert result is not None
     assert result["verified"] is True
     assert result["source"] == "SEC EDGAR CompanyFacts"
-    assert result["revenue_yoy"] == 0.20
+    assert result["revenue_yoy"] == pytest.approx(0.20)
     assert result["operating_income_yoy"] == 0.50
-    assert result["eps_yoy"] == 0.20
-    assert result["previous_eps_yoy"] == 0.125
+    assert result["eps_yoy"] == pytest.approx(0.20)
+    assert result["previous_eps_yoy"] == pytest.approx(0.125)
     assert result["operating_margin"] == 0.125
     assert result["period_end"] == "2025-03-31"
     assert result["published_at"] == "2025-05-01"
