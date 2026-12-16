@@ -386,6 +386,7 @@ def build_sector_analytics(results):
         avg_m=float(np.mean([_safe_float(x.get('momentum'),0) for x in items]))
         avg_r5=float(np.mean([_safe_float(x.get('recent5_pct'),0) for x in items]))
         avg_r20=float(np.mean([_safe_float(x.get('recent20_pct'),0) for x in items]))
+        avg_r60=float(np.mean([_safe_float(x.get('recent60_pct'),0) for x in items]))
         acceleration=avg_r5-(avg_r20/4.0)
         avg_rvol=float(np.mean([_safe_float(x.get('rvol'),1) for x in items]))
         breadth=100.0*sum(1 for x in items if x.get('above_ma20'))/n
@@ -395,7 +396,7 @@ def build_sector_analytics(results):
         score=np.clip(avg_m*0.45 + np.clip(avg_r5+5,0,15)*1.4 + np.clip(avg_rvol,0,3)*8 + breadth*0.20, 0, 100)
         label='🔥 강함' if score>=72 else ('🟡 보통' if score>=52 else '⚪ 약함')
         rotation='상승 가속' if avg_r20>0 and acceleration>0 else ('상승 둔화' if avg_r20>0 else ('하락 완화' if acceleration>0 else '하락 지속'))
-        ranking.append({'sector':sec,'major':SECTOR_MAJOR_MAP.get(sec,'기타'),'score':round(float(score),1),'label':label,'count':n,'avg_momentum':round(avg_m,1),'avg_5d':round(avg_r5,2),'avg_20d':round(avg_r20,2),'acceleration_5d_vs_20d':round(acceleration,2),'rotation':rotation,'avg_rvol':round(avg_rvol,2),'breadth_pct':round(breadth,1),'buy_count':buy_count,'long_quality_count':long_count,'trading_value_krw':_safe_int(turnover)})
+        ranking.append({'sector':sec,'major':SECTOR_MAJOR_MAP.get(sec,'기타'),'score':round(float(score),1),'label':label,'count':n,'avg_momentum':round(avg_m,1),'avg_5d':round(avg_r5,2),'avg_20d':round(avg_r20,2),'avg_60d':round(avg_r60,2),'acceleration_5d_vs_20d':round(acceleration,2),'rotation':rotation,'avg_rvol':round(avg_rvol,2),'breadth_pct':round(breadth,1),'buy_count':buy_count,'long_quality_count':long_count,'trading_value_krw':_safe_int(turnover)})
         leader_sorted=sorted(items,key=lambda x: (_safe_float(x.get('momentum'),0)+min(_safe_float(x.get('rvol'),1),4)*7+_safe_float(x.get('recent5_pct'),0)+_safe_float(x.get('attention_score'),0)*0.25),reverse=True)
         for idx,x in enumerate(leader_sorted):
             x['sector_rank']=idx+1
@@ -1970,6 +1971,7 @@ def analyze_one(code, info, market, settings, fx, market_state):
         gap_pct = (open_p / prev_close - 1) * 100 if prev_close else 0
         recent5 = calc_return(df, 5)
         recent20 = calc_return(df, 20)
+        recent60 = calc_return(df, 60)
 
         atr = calc_atr(df)
         atr_pct = atr / close * 100 if atr and close else 3.0
@@ -2236,6 +2238,7 @@ def analyze_one(code, info, market, settings, fx, market_state):
             'prev_close_krw': _safe_int(prev_close * krw_mult),
             'recent5_pct': round(recent5, 2),
             'recent20_pct': round(recent20, 2),
+            'recent60_pct': round(recent60, 2),
             'ma5_krw': _safe_int(ma.get('ma5', 0) * krw_mult),
             'ma20_krw': _safe_int(ma.get('ma20', 0) * krw_mult),
             'vwap_proxy_krw': _safe_int(vwap_proxy * krw_mult),
