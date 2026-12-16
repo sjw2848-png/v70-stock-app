@@ -783,13 +783,13 @@ if "def financial_period_current(" not in leader_text:
 
 """
     leader_text = leader_text.replace("def momentum(df):", helper + "def momentum(df):")
-old_gate = """    financial_current = (f.get('basis') == 'quarterly_yoy' and f.get('source') and
-                         ft is not None and 0 <= (pd.Timestamp(now)-ft).days <= 150 and
-                         (pub is None or pub <= pd.Timestamp(now)))"""
-if old_gate in leader_text:
-    leader_text = leader_text.replace(old_gate, "    financial_current = financial_period_current(f, now)")
-elif "financial_current = financial_period_current(f, now)" not in leader_text:
-    raise SystemExit("V79.7 PATCH ERROR: leader financial gate anchor missing")
+gate_pattern = r"(?ms)^    financial_current\\s*=.*?(?=^    growth\\s*=)"
+leader_text, gate_count = _re.subn(
+    gate_pattern, "    financial_current = financial_period_current(f, now)\\n",
+    leader_text, count=1
+)
+if gate_count != 1 and "financial_current = financial_period_current(f, now)" not in leader_text:
+    raise SystemExit("V79.7 PATCH ERROR: leader financial gate assignment not found")
 write("leader_engine.py", leader_text)
 
 # Show source and reporting period separately in the per-stock fundamentals detail.
