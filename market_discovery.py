@@ -30,10 +30,14 @@ def kr_risers(sosok,limit):
             price=finite(str(x.get('closePrice','')).replace(',',''))
             change=finite(str(x.get('fluctuationsRatio','')).replace(',',''))
             vol=finite(str(x.get('accumulatedTradingVolume','')).replace(',',''))
+            reported=finite(str(x.get('accumulatedTradingValue') or x.get('accumulatedTradingAmount') or '').replace(',',''))
             if code and price and change is not None and vol and change>0:
+                turnover=reported if reported is not None and reported>0 else price*vol
                 out.append({'code':code,'name':name or code,'market':'KR','exchange':exchange,
                             'price':price,'volume':vol,'change_pct':change,
-                            'turnover_native':price*vol,'turnover_krw':price*vol,'turnover_kind':'price_times_volume_approx',
+                            'turnover_native':turnover,'turnover_krw':turnover,
+                            'turnover_kind':'reported_turnover' if reported is not None and reported>0 else 'price_times_volume_approx',
+                            'turnover_verified':bool(reported is not None and reported>0),
                             'quote_time':None,'quote_session':'unknown','source':'Naver mobile (unofficial)'})
         if out: return sorted(out,key=lambda x:x['change_pct'],reverse=True)[:limit]
     except (requests.RequestException,ValueError,AttributeError,TypeError): pass
@@ -76,7 +80,7 @@ def us_risers(limit):
         ts=finite(x.get('regularMarketTime'))
         out.append({'code':code,'name':x.get('shortName') or x.get('longName') or code,'market':'US','exchange':ex,
                     'price':price,'change_pct':change,'volume':volume,'turnover_native':price*volume,
-                    'turnover_kind':'price_times_volume_approx','currency':'USD','source':'Yahoo equity screener',
+                    'turnover_kind':'price_times_volume_approx','turnover_verified':False,'currency':'USD','source':'Yahoo equity screener',
                     'quote_time':datetime.fromtimestamp(ts,timezone.utc).isoformat() if ts else None,
                     'quote_session':'regular'})
     return out[:limit]
@@ -107,4 +111,4 @@ def discover(market='ALL',min_change=2,min_kr_turnover=1e9,min_us_turnover=1e7,l
             'generated_at':datetime.now(timezone.utc).isoformat(),
             'filters':{'market':market,'min_change_pct':min_change,'min_turnover_eok':min_kr_turnover/1e8,
                        'min_us_turnover_million':min_us_turnover/1e6,'limit':limit,'common_only':common_only},
-            'source_note':'한국 Naver 비공식 목록 / 미국 Yahoo 스크리너. 전체시장 전수 아님. 가격×거래량은 근사값, 조회시각은 시세시각과 다름. 프리·애프터 시세 미지원.'}
+            'source_note':'한국 Naver 비공식 목록 / 미국 Yahoo 스크리너. 전체시장 전수 아님. turnover_verified=true인 항목만 제공사가 보고한 거래대금이며, 나머지는 가격×거래량 근사값으로 필터 참고용. 조회시각과 시세시각은 다를 수 있고 프리·애프터 시세 미지원.'}
