@@ -19,11 +19,12 @@ from engine import analyze, analyze_search, search_instruments, fetch_fundamenta
 import market_calendar
 import engine
 import market_discovery
+import etf_discovery
 import leader_service
 from leader_engine import replay, validate_price_strategy, PROFILES
 from workbench import Workbench, BusyError, build_runner
 
-APP_VERSION = 'V79.8.0'
+APP_VERSION = 'V79.9.0'
 app = Flask(__name__)
 
 _cache_lock = threading.Lock()
@@ -484,6 +485,24 @@ def api_surge_stocks():
         _surge_cache[key]={'ts':time.time(),'data':data}
         if len(_surge_cache)>30:_surge_cache.pop(next(iter(_surge_cache)))
     return jsonify({'ok':True,**data,'sessions':_market_sessions(),'cache_hit':False,'version':APP_VERSION})
+
+
+@app.get('/api/etf-discovery')
+def api_etf_discovery():
+    if not _authorized():
+        return jsonify({'ok': False, 'error': '접속 PIN이 올바르지 않습니다.'}), 401
+    market = str(request.args.get('market', 'ALL')).upper()
+    try:
+        limit = int(request.args.get('limit', 100))
+        if market not in {'ALL', 'KR', 'US'} or not 10 <= limit <= 300:
+            raise ValueError()
+    except (ValueError, TypeError):
+        return jsonify({'ok': False, 'error': '시장 또는 조회 범위가 올바르지 않습니다.'}), 400
+    try:
+        data = etf_discovery.discover(market, limit, request.args.get('force') == '1')
+        return jsonify({'ok': True, **data, 'version': APP_VERSION})
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)[:200], 'version': APP_VERSION}), 502
 
 
 _LEADER_CACHE=engine._TTLCache(90,maxsize=32)
