@@ -183,3 +183,16 @@
 .etf-discovery-kpis b{font-size:12px;color:var(--text)}
 .etf-discovery-item .quality-note{display:block;line-height:1.5;margin:8px 0}
 .etf-discovery-item button{width:100%;margin-top:5px}
+
+
+/* V79.9.1: actionable-first dashboard order and one-touch page navigation. */
+main.shell{display:flex;flex-direction:column}
+main.shell>#homeSection{order:3}
+main.shell>#buyFocusSection{order:9}
+main.shell>#resultsSection{order:13}
+main.shell>#surgeRadarSection{order:19}
+main.shell>#portfolioCenter{order:23}
+.page-jump{position:fixed;right:max(14px,calc((100vw - 1220px)/2));bottom:82px;z-index:35;display:grid;gap:7px}
+.page-jump button{min-width:76px;border:1px solid #42617f;border-radius:999px;padding:9px 12px;background:rgba(11,27,46,.94);color:#eaf4ff;font-size:11px;font-weight:850;box-shadow:0 5px 18px rgba(0,0,0,.3);cursor:pointer}
+.page-jump button:active{background:#1a4265}
+@media(max-width:760px){.page-jump{right:10px;bottom:76px}.page-jump button{min-width:66px;padding:8px 10px;font-size:10px}}
