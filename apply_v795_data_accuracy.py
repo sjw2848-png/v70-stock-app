@@ -623,6 +623,38 @@ body{padding-bottom:104px}
 .page-jump button:active{background:#173b62;transform:scale(.97)}
 .fund-source{margin-top:8px;padding:9px 10px;border:1px solid #2b405b;border-radius:10px;background:#0a1728;color:#a9bfd9;font-size:11px;line-height:1.5}
 @media(min-width:761px){.page-jump{right:max(22px,calc((100vw - 1180px)/2));bottom:24px}}
+/* V79.7.0 dashboard-first order: actionable content first, research tools below. */
+main.shell>#workbenchSection{order:1}
+main.shell>#answerCard{order:2}
+main.shell>#homeSection{order:3}
+main.shell>#summaryRow{order:4}
+main.shell>#finalActionSection{order:5}
+main.shell>#topPick{order:6}
+main.shell>#noBuyCard{order:7}
+main.shell>#moneySection{order:8}
+main.shell>#buyFocusSection{order:9}
+main.shell>#etfFocusSection{order:10}
+main.shell>#scalpFocusSection{order:11}
+main.shell>#budgetTopSection{order:12}
+main.shell>#resultsSection{order:13}
+main.shell>#status{order:14}
+main.shell>#cards{order:15}
+main.shell>#qualitySection{order:16}
+main.shell>#sectorSection{order:17}
+main.shell>#accumulationSection{order:18}
+main.shell>#surgeRadarSection{order:19}
+main.shell>#liveSearchSection{order:20}
+main.shell>#leaderSection{order:21}
+main.shell>#autoReportSection{order:22}
+main.shell>#portfolioCenter{order:23}
+main.shell>#autoStrategySection{order:24}
+main.shell>#strategyDashboardSection{order:25}
+main.shell>#performanceSection{order:26}
+main.shell>#feedbackSection{order:27}
+main.shell>#promptCenterSection{order:28}
+main.shell>#settingsSection{order:29}
+main.shell>.notice{order:99}
+
 """
     css_path.write_text(css_text, encoding="utf-8")
 
@@ -839,67 +871,7 @@ if fund_count != 1:
     raise SystemExit("V79.7 PATCH ERROR: fundamentals UI replacement failed")
 write("static/app.js", js_text)
 
-# Put the actionable market summary before the long research tools; retain every section and ID.
-def reorder_dashboard_sections():
-    html_text = read("templates/index.html")
-    main_match = _re.search(r"(<main\b[^>]*>)(.*?)(</main>)", html_text, flags=_re.S)
-    if not main_match:
-        raise SystemExit("V79.7 PATCH ERROR: main shell not found")
-    body = main_match.group(2)
-    token_re = _re.compile(r"</?section\b[^>]*>", _re.I)
-    blocks = []
-    depth = 0
-    block_start = None
-    opening_tag = None
-    for token in token_re.finditer(body):
-        tag = token.group(0)
-        if tag.startswith("</"):
-            depth -= 1
-            if depth < 0:
-                raise SystemExit("V79.7 PATCH ERROR: unbalanced section tags")
-            if depth == 0 and block_start is not None:
-                line_start = body.rfind("\n", 0, block_start) + 1
-                start = line_start if not body[line_start:block_start].strip() else block_start
-                id_match = _re.search(r"\bid=[\"']([^\"']+)[\"']", opening_tag or "")
-                blocks.append({
-                    "id": id_match.group(1) if id_match else None,
-                    "start": start, "end": token.end(),
-                    "text": body[start:token.end()],
-                })
-                block_start = None
-                opening_tag = None
-        else:
-            if depth == 0:
-                block_start = token.start()
-                opening_tag = tag
-            depth += 1
-    if depth != 0 or not blocks:
-        raise SystemExit("V79.7 PATCH ERROR: incomplete top-level sections")
-    for left, right in zip(blocks, blocks[1:]):
-        if body[left["end"]:right["start"]].strip():
-            raise SystemExit("V79.7 PATCH ERROR: unexpected non-section content; refusing unsafe reorder")
-    priority = [
-        "workbenchSection", "answerCard", "homeSection", "summaryRow",
-        "finalActionSection", "topPick", "noBuyCard", "moneySection",
-        "buyFocusSection", "etfFocusSection", "scalpFocusSection",
-        "budgetTopSection", "resultsSection", "status", "cards",
-        "qualitySection", "sectorSection", "accumulationSection",
-        "surgeRadarSection", "liveSearchSection", "leaderSection",
-        "autoReportSection", "portfolioCenter", "autoStrategySection",
-        "strategyDashboardSection", "performanceSection", "feedbackSection",
-        "promptCenterSection", "settingsSection",
-    ]
-    by_id = {item["id"]: item for item in blocks if item["id"]}
-    ordered = [by_id[key] for key in priority if key in by_id]
-    used = {item["id"] for item in ordered}
-    ordered.extend(item for item in blocks if item["id"] not in used)
-    reordered = body[:blocks[0]["start"]] + "\n\n".join(
-        item["text"].strip("\n") for item in ordered
-    ) + body[blocks[-1]["end"]:]
-    html_text = html_text[:main_match.start(2)] + reordered + html_text[main_match.end(2):]
-    write("templates/index.html", html_text)
-
-reorder_dashboard_sections()
+# Reorder dashboard panels with CSS flex order, preserving the source DOM and all nested sections.
 
 # Recalculate the jump buttons when dynamic analysis expands or contracts the page.
 js_text=read("static/app.js")

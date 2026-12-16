@@ -284,10 +284,13 @@ def test_leader_service_never_marks_yahoo_quarter_tables_as_verified():
     assert "official = public_fundamentals.fetch_us_sec_quarterly_fundamentals(code)" in source
 
 
-def test_dashboard_sections_put_market_summary_before_secondary_tools():
+def test_dashboard_uses_actionable_first_css_order():
     from pathlib import Path
     html = Path("templates/index.html").read_text(encoding="utf-8")
-    assert html.index('id="homeSection"') < html.index('id="surgeRadarSection"')
-    assert html.index('id="summaryRow"') < html.index('id="leaderSection"')
-    assert html.index('id="buyFocusSection"') < html.index('id="resultsSection"')
-    assert html.index('id="resultsSection"') < html.index('id="portfolioCenter"')
+    css = Path("static/app.css").read_text(encoding="utf-8")
+    assert 'id="homeSection"' in html and 'id="surgeRadarSection"' in html
+    assert "main.shell>#homeSection{order:3}" in css
+    assert "main.shell>#buyFocusSection{order:9}" in css
+    assert "main.shell>#resultsSection{order:13}" in css
+    assert "main.shell>#surgeRadarSection{order:19}" in css
+    assert "main.shell>#portfolioCenter{order:23}" in css

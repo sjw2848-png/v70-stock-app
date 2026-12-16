@@ -416,16 +416,16 @@ def fetch_krx_valuation(ticker, now=None):
                 "verified": False,
                 "available": True,
                 "source_type": "secondary_public_scrape",
-                "source": "KRX Data Marketplace via pykrx (제3자 수집; 참고용)",
+                "source": "FnGuide 투자지표 (KRX 공개데이터; pykrx 경유, 참고용)",
                 "source_url": KRX_PUBLIC_DATA_URL,
                 "guide_url": KRX_INDICATOR_GUIDE_URL,
                 "indicator_update_note": (
-                    "PER/PBR/EPS/BPS는 최근 분기 공시 반영(통상 연 4회), "
-                    "배당수익률/DPS는 최근 사업연도 배당자료 반영(통상 연 1회). "
-                    "수집일과 재무지표 실적 반영일은 다를 수 있습니다."
+                    "PER/PBR/EPS/BPS는 최근 분기 재무제표 반영(통상 연 4회), "
+                    "배당수익률은 최근 사업연도 배당자료 반영(통상 연 1회). "
+                    "DPS는 최근 배당공시 기준이며, 수집일과 지표별 실적 반영일은 다를 수 있습니다."
                 ),
                 "note": (
-                    "pykrx 경유 공개 투자지표 참고값입니다. 공식 원문 공시와 대조해야 하며, "
+                    "KRX 안내문상 투자지표 제공처는 FnGuide입니다. pykrx는 제3자 수집 라이브러리이므로 공식 원문 공시와 대조해야 하며, "
                     "분기 손익계산서·현금흐름표 전체를 의미하지 않습니다."
                 ),
             }
