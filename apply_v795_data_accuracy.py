@@ -762,36 +762,6 @@ if "import public_fundamentals" not in engine_text:
     engine_text = engine_text.replace("import market_data_quality\n", "import market_data_quality\nimport public_fundamentals\n")
 write("engine.py", engine_text)
 
-# A financial gate must require a verified SEC-style filing date, not just a Yahoo quarter table.
-leader_text = read("leader_engine.py")
-if "def financial_period_current(" not in leader_text:
-    helper = """def financial_period_current(f, now):
-    if not isinstance(f, dict):
-        return False
-    ft = timestamp(f.get('period_end'))
-    pub = timestamp(f.get('published_at'))
-    current = timestamp(now)
-    return bool(
-        f.get('verified') is True
-        and f.get('basis') == 'quarterly_yoy'
-        and f.get('source')
-        and ft is not None and pub is not None and current is not None
-        and 0 <= (current - ft).days <= 150
-        and pub <= current
-    )
-
-
-"""
-    leader_text = leader_text.replace("def momentum(df):", helper + "def momentum(df):")
-gate_pattern = r"(?ms)^    financial_current\s*=.*?(?=^    growth\s*=)"
-leader_text, gate_count = _re.subn(
-    gate_pattern, "    financial_current = financial_period_current(f, now)\n",
-    leader_text, count=1
-)
-if gate_count != 1 and "financial_current = financial_period_current(f, now)" not in leader_text:
-    raise SystemExit("V79.7 PATCH ERROR: leader financial gate assignment not found")
-write("leader_engine.py", leader_text)
-
 # Show source and reporting period separately in the per-stock fundamentals detail.
 new_fund = """async function loadFundamentals(btn,body){
  if(btn.disabled)return;

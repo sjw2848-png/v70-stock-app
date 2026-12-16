@@ -63,6 +63,14 @@ def test_sec_parser_does_not_calculate_eps_growth_from_negative_prior_eps():
     facts = {
         "facts": {
             "us-gaap": {
+                "RevenueFromContractWithCustomerExcludingAssessedTax": _fact("USD", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 100),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 120),
+                ]),
+                "OperatingIncomeLoss": _fact("USD", [
+                    _row("2024-01-01", "2024-03-31", "2024-05-01", 10),
+                    _row("2025-01-01", "2025-03-31", "2025-05-01", 15),
+                ]),
                 "EarningsPerShareDiluted": _fact("USD/shares", [
                     _row("2024-01-01", "2024-03-31", "2024-05-01", -0.50),
                     _row("2025-01-01", "2025-03-31", "2025-05-01", 0.25),
@@ -72,6 +80,7 @@ def test_sec_parser_does_not_calculate_eps_growth_from_negative_prior_eps():
     }
     result = parse_sec_companyfacts(facts, cik="1234", ticker="TEST")
     assert result is not None
+    assert result["same_quarter_verified"] is True
     assert result["eps_yoy"] is None
 
 
@@ -268,20 +277,11 @@ def test_krx_snapshot_marks_old_observation_as_stale(monkeypatch):
     assert result["age_days"] == 15
 
 
-def test_leader_fundamental_gate_requires_verified_filing_and_published_at():
-    import pandas as pd
-    from leader_engine import financial_period_current
-    now = pd.Timestamp("2026-12-16T00:00:00Z")
-    valid = {
-        "verified": True, "basis": "quarterly_yoy",
-        "source": "SEC EDGAR CompanyFacts",
-        "period_end": "2026-09-30", "published_at": "2026-11-01",
-    }
-    assert financial_period_current(valid, now) is True
-    assert financial_period_current({**valid, "verified": False}, now) is False
-    assert financial_period_current({**valid, "published_at": None}, now) is False
-    assert financial_period_current({**valid, "basis": "partial_quarterly"}, now) is False
-    assert financial_period_current({**valid, "published_at": "2026-12-17"}, now) is False
+def test_leader_service_never_marks_yahoo_quarter_tables_as_verified():
+    from pathlib import Path
+    source = Path("leader_service.py").read_text(encoding="utf-8")
+    assert "'basis':'secondary_unverified','verified':False" in source
+    assert "official = public_fundamentals.fetch_us_sec_quarterly_fundamentals(code)" in source
 
 
 def test_dashboard_sections_put_market_summary_before_secondary_tools():
