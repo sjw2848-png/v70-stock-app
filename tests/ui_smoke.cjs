@@ -34,6 +34,6 @@ run("allResults=[{..."+JSON.stringify(item('KR'))+"},{..."+JSON.stringify(item('
 const pool=w.reportCandidatePool(4);assert(pool.some(r=>r.market_hint==='KR')&&pool.some(r=>r.market_hint==='US'));run('accountConnected=false');
 await w.generateAutoReport({skipEnsure:true});assert.equal(w.document.querySelectorAll('#autoReportList .market-heading').length,2);assert(w.document.querySelector('#autoReportList .market-heading').textContent.includes('미국'));
 // High score with missing fundamentals or risk never promotes a report.
-let v=w.reportVerdict(item('US'),99);assert.equal(v.label,'검증 미완료·관찰');
+let v=w.reportVerdict(item('US'),99);assert.equal(v.rank,7);assert.equal(v.color,'#64748b');assert.match(v.label,/분석 보류/);
 assert.equal(errors.length,0,errors.join('\n'));console.log('UI DOM flows PASS: radar market order, leader rows, replay, backtest, company input, 15 sections, USD, invalidation, dual-market report, unknown gates.');
 dom.window.close();fs.rmSync(temp,{recursive:true,force:true});})().catch(e=>{console.error(e);dom.window.close();fs.rmSync(temp,{recursive:true,force:true});process.exitCode=1});
