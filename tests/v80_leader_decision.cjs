@@ -125,3 +125,10 @@ assert.equal(h2.length,2);assert.equal(h2[1].hit,'target');assert(Math.abs(h2[1]
 assert.equal(context.holdingHistoryUpdate(h2,next,later+180001),h2);
 assert.equal(context.holdingHistoryUpdate(h1,{...next,id:'b'},later)[1].returnPct,null);
 console.log('Holding observation deduplication, target and isolation checks passed');
+
+vm.runInContext(app.slice(app.indexOf('function holdingHistoryStats('),app.indexOf('function holdingStatsMarkup(')),context);
+const stats=context.holdingHistoryStats(h2,7,later);
+assert.equal(stats.count,2);assert.equal(stats.observed,1);assert.equal(stats.target,1);assert(Math.abs(stats.avg-11)<1e-9);
+assert.equal(context.holdingHistoryStats(h2,7,later+8*86400000).count,0);
+assert.equal(context.holdingHistoryStats([],30,later).avg,null);
+console.log('Holding history period statistics passed');
