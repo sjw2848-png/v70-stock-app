@@ -172,7 +172,9 @@
   const market=watch.market,live=allResults.find(x=>itemMarket(x)===market&&String(x.code||'').toUpperCase()===String(watch.code||'').toUpperCase());
   const liveReady=!!live&&tradeBuyReady(live),sessionDate=tradeSessionDate(market);
   const isToday=sessionDate===watch.nextSessionDate,expired=sessionDate>watch.nextSessionDate;
-  const liveText=expired?'관찰일 경과 · 최신 종가 분석 필요':session.open?(liveReady?'당일 실시간 검증 통과 · 매수 검토 화면에서 최종 확인':'오늘 장중 · 실시간 호가·위험 재검증 필요'):isToday?'오늘 개장 전 · 시초가 확인 대기':'다음 거래일 개장 후 재검증';
+  const preOpen=['pre_wait','preopen','premarket'].includes(session.state);
+  const afterRegular=['post_wait','post','afterhours','after'].includes(session.state);
+  const liveText=expired?'관찰일 경과 · 최신 종가 분석 필요':session.open?(liveReady?'당일 실시간 검증 통과 · 매수 검토 화면에서 최종 확인':'오늘 장중 · 실시간 호가·위험 재검증 필요'):session.state==='post_wait'?'정규장 종료 · 공식 종가 확정 대기':isToday&&preOpen?'오늘 개장 전 · 시초가 확인 대기':isToday&&afterRegular?'오늘 정규장 종료 · 다음 장 재검증':'다음 거래일 개장 후 재검증';
   const ma5=tradeWatchPrice({market:watch.market,price_native:watch.closeNative,price_krw:watch.closeKrw},watch.ma5Krw);
   const ma20=tradeWatchPrice({market:watch.market,price_native:watch.closeNative,price_krw:watch.closeKrw},watch.ma20Krw);
   const s1=tradeWatchPrice({market:watch.market,price_native:watch.closeNative,price_krw:watch.closeKrw},watch.pivotS1Krw);
