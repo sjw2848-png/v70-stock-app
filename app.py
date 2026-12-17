@@ -301,7 +301,7 @@ def _storage_unavailable(exc):
 
 @app.after_request
 def shell_cache_headers(response):
-    if request.path in {'/','/static/app.js','/static/app.css','/static/sw.js','/static/manifest.json','/static/market_leader.js','/static/workbench.js'}:
+    if request.path in {'/','/static/app.js','/static/app.css','/static/sw.js','/static/manifest.json','/static/market_leader.js','/static/workbench.js','/static/navigation.js','/static/trade_decision.js'}:
         response.headers['Cache-Control']='no-cache, must-revalidate'
     if request.path.startswith('/api/'):response.headers['Cache-Control']='no-store'
     return response
