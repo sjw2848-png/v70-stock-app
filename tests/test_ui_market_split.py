@@ -38,7 +38,7 @@ def test_next_session_watchlist_uses_confirmed_close_and_revalidates():
         "tradeModePill", "tradeSessionGuide", "tradeNextWatchSection",
         "tradeNextWatchListKR", "tradeNextWatchListUS",
     ))
-    assert "session_progress_pct" in js and "price_as_of" in js
+    assert "session_progress_pct" in js and "price_as_of" in js and "last_completed_or_current_daily_bar" in js
     assert "tradeLatestCloseDate" in js and "tradeNextTradingDate" in js
     assert "v82_next_session_watch_v1" in js
     assert "당일 실시간 검증 통과" in js
