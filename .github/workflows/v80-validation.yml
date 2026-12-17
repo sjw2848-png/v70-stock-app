@@ -21,3 +21,5 @@ jobs:
       - run: node --check static/app.js && node --check static/market_leader.js && node --check static/workbench.js
       - run: PYTHONPATH=. pytest -q tests
       - run: node tests/v80_leader_decision.cjs
+
+      - run: node --check static/navigation.js && node tests/navigation_smoke.cjs
