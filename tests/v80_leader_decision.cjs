@@ -19,3 +19,11 @@ assert.match(decide({...row,evaluated_at:new Date(Date.now()-240000).toISOString
 open=false;
 assert.match(decide(row).label,/장 마감/);
 console.log('V80 leader decision: 7 assertions passed');
+
+const scenario = context.leaderRiskScenario(row);
+assert.equal(scenario.entry,105);
+assert.equal(scenario.stop,101.85);
+assert.equal(scenario.target2,111.3);
+assert.equal(context.leaderRiskScenario(row,0),null);
+assert.equal(context.leaderRiskScenario({...row,metrics:{}}),null);
+console.log('V80 risk scenario assertions passed');
