@@ -12,7 +12,15 @@
   <link rel="icon" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
   <link rel="stylesheet" href="/static/app.css?v={{ version }}" />
-</head>
+<style>
+.screen-inactive{display:none!important}
+.screen-nav{position:sticky;top:0;z-index:100;display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#101d30;border-bottom:1px solid #334155}
+.screen-nav button{flex:1 0 auto;padding:9px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#e2e8f0;font-size:14px}
+.screen-nav button.selected{background:#2563eb;color:white;border-color:#60a5fa}
+@media(min-width:1100px){.screen-nav{position:fixed;top:110px;left:12px;width:164px;flex-direction:column;max-height:calc(100vh - 130px);overflow:auto}.shell{margin-left:190px!important;width:calc(100% - 205px)!important;max-width:none!important}}
+@media(max-width:700px){.screen-nav{position:fixed;top:auto;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));}.screen-nav button{min-width:0;padding:9px 2px;font-size:11px}.shell{padding-bottom:125px!important}.page-jump{bottom:125px!important}}
+.bottom-nav{display:none!important}
+</style></head>
 <body>
   <header class="topbar">
     <div class="brand-wrap">
@@ -27,7 +35,7 @@
     </div>
   </header>
 
-  <main class="shell">
+  <nav class="screen-nav" aria-label="기능별 화면"></nav><main class="shell">
     <section class="card workbench-panel" id="workbenchSection">
       <div class="section-title-row"><div><b>한국·미국 자동 분석</b><span>종목 탐색 → 자료 수집 → 주도주 분류 → 시장별 15관점 리포트</span></div></div>
       <div class="report-controls"><button id="workbenchRunBtn" class="primary" type="button">두 시장 한 번에 분석</button><label><input id="workbenchAuto" type="checkbox" checked /> 열린 정규장 5분마다 갱신</label></div>
@@ -431,5 +439,5 @@
   <script src="/static/app.js?v={{ version }}"></script>
   <script src="/static/market_leader.js?v={{ version }}"></script>
   <script src="/static/workbench.js?v={{ version }}"></script>
-</body>
+<script src="/static/navigation.js?v={{ version }}"></script></body>
 </html>
