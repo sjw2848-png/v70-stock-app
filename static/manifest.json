@@ -1,6 +1,6 @@
 {
-  "name": "V81.0.0 매수·매도 판단 및 주식 분석판",
-  "short_name": "V81.0.0 주식판",
+  "name": "V82.0.0 매수·매도 및 다음 거래일 관찰 분석판",
+  "short_name": "V82.0.0 주식판",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#07101e",
