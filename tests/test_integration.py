@@ -74,7 +74,7 @@ def test_html_ids_and_js_references(client):
     import re
     h=client.get('/').get_data(as_text=True);ids=re.findall(r'\bid="([^"]+)"',h)
     assert len(ids)==len(set(ids))
-    code=''.join((Path(__file__).parents[1]/'static'/p).read_text() for p in ['app.js','market_leader.js'])
+    code=''.join((Path(__file__).parents[1]/'static'/p).read_text() for p in ['app.js','trade_decision.js','market_leader.js'])
     refs=set(re.findall(r"\$\('([A-Za-z][A-Za-z0-9]*)'\)",code))
     assert not (refs-set(ids)), refs-set(ids)
 
