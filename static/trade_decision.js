@@ -118,9 +118,9 @@
  }
  function tradeRenderSessionGuide(){
   const kr=marketSession('KR'),us=marketSession('US'),pill=$('tradeModePill'),guide=$('tradeSessionGuide');
-  const active=kr.open||us.open,pre=['pre_wait','preopen','premarket'].includes(kr.state)||['pre_wait','preopen','premarket'].includes(us.state),extended=['post_wait','post','afterhours'].includes(kr.state)||['post_wait','post','afterhours'].includes(us.state);
-  if(pill)pill.textContent=active?'정규장 진행 중':pre?'개장 전 준비':extended?'정규장 종료 · 시간외 미지원':'장 마감 · 다음 장 준비';
-  if(guide)guide.innerHTML=`🇰🇷 ${escapeText(tradeSessionDescription('KR'))} · ${escapeText(kr.local_time||'')}<br>🇺🇸 ${escapeText(tradeSessionDescription('US'))} · ${escapeText(us.local_time||'')}<br><b>판단 원칙:</b> 장중은 실시간 호가 검증, 장 마감·개장 전은 확정 일봉 종가 기준 관찰만 합니다. 다음 정규장에 시초가 갭·거래량·호가를 다시 확인합니다.`;
+  const active=kr.open||us.open,pre=['pre_wait','preopen','premarket'].includes(kr.state)||['pre_wait','preopen','premarket'].includes(us.state),closeWait=kr.state==='post_wait'||us.state==='post_wait',extended=['post','afterhours'].includes(kr.state)||['post','afterhours'].includes(us.state);
+  if(pill)pill.textContent=active?'정규장 진행 중':pre?'개장 전 준비':closeWait?'종가 확정 대기':extended?'정규장 종료 · 시간외 미지원':'장 마감 · 다음 장 준비';
+  if(guide)guide.innerHTML=`🇰🇷 ${escapeText(tradeSessionDescription('KR'))} · ${escapeText(kr.local_time||'')}<br>🇺🇸 ${escapeText(tradeSessionDescription('US'))} · ${escapeText(us.local_time||'')}<br><b>판단 원칙:</b> 장중은 실시간 호가를 검증합니다. 정규장 종료 직후 종가 확정 대기 구간에는 관찰목록을 만들지 않고, 공식 종가가 확정된 뒤에만 다음 장 관찰목록을 저장합니다. 다음 정규장에 시초가 갭·거래량·호가를 다시 확인합니다.`;
  }
  function tradeWatchScore(item){
   const close=Number(item.price_krw||0),ma5=Number(item.ma5_krw||0),ma20=Number(item.ma20_krw||0);
