@@ -132,3 +132,8 @@ assert.equal(stats.count,2);assert.equal(stats.observed,1);assert.equal(stats.ta
 assert.equal(context.holdingHistoryStats(h2,7,later+8*86400000).count,0);
 assert.equal(context.holdingHistoryStats([],30,later).avg,null);
 console.log('Holding history period statistics passed');
+
+vm.runInContext(app.slice(app.indexOf('function holdingStatsChart('),app.indexOf('function holdingStatsMarkup(')),context);
+assert.match(context.holdingStatsChart(stats),/목표 1건 손절 0건 미관측 1건/);
+assert.match(context.holdingStatsChart({count:0}),/관측 기록 없음/);
+console.log('Observation chart checks passed');
