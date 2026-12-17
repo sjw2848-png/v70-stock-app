@@ -50,8 +50,8 @@ run("allResults=["+JSON.stringify(staleBuy)+"];window.renderTradeDecision();");
 assert(w.document.querySelector('#tradeBuyListUS').textContent.includes('3분'));
 assert.equal(w.document.querySelector('#tradeBuyListUS [data-copy-buy]').disabled,true);
 // A verified held position above target displays a sell review and calculates the selected share count.
-const sellLeader={...liveLeader,metrics:{quote_time:now,quote_price:112.5}};
-const heldItem={...item('US'),leader:sellLeader};
+const sellLeader={...liveLeader,metrics:{quote_time:now,quote_price:111.0}};
+const heldItem={...item('US'),price_native:111.0,price_krw:155500,leader:sellLeader};
 const heldRow={id:'held|US|NVDA',type:'held',market:'US',avg:100,qty:4,name:'NVIDIA',code:'NVDA',last:{item:heldItem,at:now}};
 run("accountConnected=true;portfolioRows=["+JSON.stringify(heldRow)+"];allResults=["+JSON.stringify(readyBuy)+"];window.renderTradeDecision();");
 assert(w.document.querySelector('#tradeSellList').textContent.includes('1차 목표 도달'));
