@@ -58,3 +58,11 @@ assert.equal(context.reportVerdict({},99).rank,7);
 open=false;
 assert.equal(context.reportVerdict({leader:row},99).rank,7);
 console.log('Shared report decision palette assertions passed');
+
+vm.runInContext(app.slice(app.indexOf('function unifiedDecision('),app.indexOf('function applyDecisionDesign(')),context);
+open=true;
+assert.equal(context.unifiedDecision({ok:true,leader:row}).color,decide(row).color);
+assert.equal(context.unifiedDecision({ok:true}).rank,7);
+assert.equal(context.unifiedDecision({ok:true,hard_block:true,leader:row}).rank,7);
+assert.equal(context.unifiedDecision({ok:false,leader:row}).rank,7);
+console.log('Main card shared decision assertions passed');
