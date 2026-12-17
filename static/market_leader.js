@@ -19,10 +19,17 @@ function leaderRiskScenario(r, riskPct=3){
  const risk=entry*riskPct/100;
  return {entry,stop:entry-risk,target1:entry+risk,target2:entry+2*risk,riskPct};
 }
+function leaderAtrScenario(r){
+ const v=r.metrics||{},p=Number(v.price),entry=Number(v.pivot),pct=Number(v.atr_pct);
+ if(leaderDecision(r).blocked||!Number.isFinite(pct)||pct<=0)return null;
+ const atr=p*pct/100,risk=2*atr;
+ if(!Number.isFinite(risk)||risk<=0||risk>=entry)return null;
+ return {entry,atr,stop:entry-risk,target1:entry+risk,target2:entry+2*risk,riskPct:risk/entry*100};
+}
 function leaderDecisionMarkup(r){
- const d=leaderDecision(r),v=r.metrics||{},plan=leaderRiskScenario(r);
+ const d=leaderDecision(r),v=r.metrics||{},plan=leaderAtrScenario(r);
  const price=x=>leaderPrice(x,r.market);
- return `<div style="border-left:5px solid ${d.color};padding:12px;margin:10px 0;background:#f1f5f9;color:#0f172a;border-radius:8px"><strong style="color:${d.color}">${escapeText(d.label)}</strong>${d.blocked?'':`<div>분석 가격 <b>${price(v.price)}</b> · 돌파 관찰 기준 <b>${price(v.pivot)}</b></div>`}${plan?`<details><summary>위험관리 가정 시나리오 (3% / 1R·2R)</summary><div class="leader-kpis"><span>가정 진입<b>${price(plan.entry)}</b></span><span style="color:#1d4ed8">가정 손절<b>${price(plan.stop)}</b></span><span style="color:#b91c1c">1R 목표<b>${price(plan.target1)}</b></span><span style="color:#b91c1c">2R 목표<b>${price(plan.target2)}</b></span></div><small>60일 기준점 진입 가정. 3% 고정 위험 예시이며 변동성·수수료·슬리피지 미반영. 예측 목표가 또는 실제 주문 신호 아님.</small></details>`:''}<small>보유 종목 매도 판단은 별도 검증 필요</small></div>`;
+ return `<div style="border-left:5px solid ${d.color};padding:12px;margin:10px 0;background:#f1f5f9;color:#0f172a;border-radius:8px"><strong style="color:${d.color}">${escapeText(d.label)}</strong>${d.blocked?'':`<div>분석 가격 <b>${price(v.price)}</b> · 돌파 관찰 기준 <b>${price(v.pivot)}</b></div>`}${plan?`<details><summary>변동성 기반 가정 시나리오 (2ATR / 1R·2R)</summary><div class="leader-kpis"><span>가정 진입<b>${price(plan.entry)}</b></span><span style="color:#1d4ed8">가정 손절<b>${price(plan.stop)}</b></span><span style="color:#b91c1c">1R 목표<b>${price(plan.target1)}</b></span><span style="color:#b91c1c">2R 목표<b>${price(plan.target2)}</b></span></div><small>60일 기준점 진입 가정. 2ATR 위험폭 ${plan.riskPct.toFixed(2)}% · ATR ${price(plan.atr)}. 수수료·슬리피지 미반영. 예측 목표가 또는 실제 주문 신호 아님.</small></details>`:''}<small>보유 종목 매도 판단은 별도 검증 필요</small></div>`;
 }
 function renderLeaders(pack){
  const rows=pack?.items||[];const box=$('leaderList');if(!box)return;
