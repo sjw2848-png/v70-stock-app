@@ -112,3 +112,16 @@ assert.equal(context.holdingSaleScenario(7,50),3);
 assert.equal(context.holdingSaleScenario(7,100),7);
 assert.equal(context.holdingSaleScenario(7,101),null);
 console.log('Holding exposure and hypothetical sale quantities passed');
+
+vm.runInContext(app.slice(app.indexOf('function holdingHistoryUpdate('),app.indexOf('function holdingHistoryKey(')),context);
+const hrow={...holding,id:'a',market:'KR',last:{...holding.last,item:{...holding.last.item,code:'TEST',market:'KR'}}};
+const h1=context.holdingHistoryUpdate([],hrow,now);
+assert.equal(h1.length,1);assert.equal(h1[0].returnPct,null);
+assert.equal(context.holdingHistoryUpdate(h1,hrow,now),h1);
+const later=now+60000,iso=new Date(later).toISOString();
+const next={...hrow,last:{at:iso,item:{...hrow.last.item,price_krw:111,price_native:111,leader:{...hrow.last.item.leader,evaluated_at:iso,metrics:{...hrow.last.item.leader.metrics,quote_time:iso,quote_price:111}}}}};
+const h2=context.holdingHistoryUpdate(h1,next,later);
+assert.equal(h2.length,2);assert.equal(h2[1].hit,'target');assert(Math.abs(h2[1].returnPct-11)<1e-9);
+assert.equal(context.holdingHistoryUpdate(h2,next,later+180001),h2);
+assert.equal(context.holdingHistoryUpdate(h1,{...next,id:'b'},later)[1].returnPct,null);
+console.log('Holding observation deduplication, target and isolation checks passed');
