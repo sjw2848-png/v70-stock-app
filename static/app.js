@@ -599,7 +599,7 @@ async function accountConnect({migrateLegacy=false,auto=false}={}){
   if(d.account_id&&d.account_id!==id){$('accountId').value=d.account_id}
   saveSettings();if(pw)saveAccountSecret();updateRecoveryButton();
   setAccountStatus(`🔐 ${d.account_id} 계정 연결됨 · ${d.auth_via==='cookie'?'자동 로그인 세션':'비밀번호 인증'} · 이 계정 자산만 표시`,true);
-  await portfolioCloudLoad(migrateLegacy,{force:true});if(allResults.some(x=>x.ok)&&$('reportIncludeWatch')?.checked!==false)setTimeout(()=>generateAutoReport({skipEnsure:true}),80);return true;
+  await portfolioCloudLoad(migrateLegacy,{force:true});await syncHoldingHistory();if(allResults.some(x=>x.ok)&&$('reportIncludeWatch')?.checked!==false)setTimeout(()=>generateAutoReport({skipEnsure:true}),80);return true;
  }catch(e){
   accountConnected=false;renderPortfolio();updateSyncDiagnostics({state:'locked',message:e.message});updateRecoveryButton();
   if(!auto)setAccountStatus(`🔒 계정 연결 오류: ${e.message}`);else setAccountStatus('🔒 서버 연결/로그인 세션 확인 실패 · ID와 비밀번호로 다시 연결하세요.');
@@ -771,16 +771,45 @@ function holdingHistoryUpdate(history,row,now=Date.now()){
  return [{id,key,quoteAt,rank:d.rank,label:d.label,native,stopNative:m.stop/fx,targetNative:m.target/fx,qty:m.qty,lastObservedAt:quoteAt,lastNative:native,returnPct:null,hit:null,hitAt:null},...updated].slice(0,500);
 }
 function holdingHistoryKey(){return accountLocalKey()+':holding-review-v1'}
+let holdingHistorySyncStatus='기기 기록 · 서버 확인 전';
+let holdingHistorySyncQueue=Promise.resolve();
+function syncHoldingHistory(){
+ const account=currentAccountId(),key=holdingHistoryKey();
+ if(!accountConnected||!account)return Promise.resolve();
+ holdingHistorySyncQueue=holdingHistorySyncQueue.catch(()=>{}).then(async()=>{
+ if(!accountConnected||currentAccountId()!==account)return;
+ try{
+ const local=loadJson(key,[]),r=await fetch('/api/holding-history',{method:'POST',headers:portfolioHeaders(),credentials:'same-origin',body:JSON.stringify({rows:Array.isArray(local)?local.slice(0,500):[]})}),d=await r.json();
+ if(!r.ok||!d.ok||!Array.isArray(d.rows))throw Error('history sync failed');
+ if(!accountConnected||currentAccountId()!==account)return;
+ const latest=loadJson(key,[]),merged=new Map(d.rows.map(z=>[z.id,z]));
+ for(const z of Array.isArray(latest)?latest:[]){const prev=merged.get(z.id);if(!prev||Date.parse(z.lastObservedAt)>Date.parse(prev.lastObservedAt))merged.set(z.id,z)}
+ saveJson(key,[...merged.values()].sort((a,b)=>Date.parse(b.quoteAt)-Date.parse(a.quoteAt)).slice(0,500));
+ holdingHistorySyncStatus=d.persistent?'서버 저장 확인 · 영구 저장소':'서버 저장 확인 · 영구성 미확인';
+ }catch(e){holdingHistorySyncStatus='서버 동기화 실패 · 기기 기록 유지'}
+ if(accountConnected&&currentAccountId()===account)renderPortfolio();
+ });
+ return holdingHistorySyncQueue;
+}
+function holdingHistoryStats(rows,days,now=Date.now()){
+ const selected=rows.filter(z=>{const t=Date.parse(z.quoteAt);return Number.isFinite(t)&&t<=now&&t>=now-days*86400000});
+ const observed=selected.filter(z=>z.returnPct!=null&&Number.isFinite(z.returnPct));
+ return {count:selected.length,observed:observed.length,avg:observed.length?observed.reduce((a,z)=>a+z.returnPct,0)/observed.length:null,target:selected.filter(z=>z.hit==='target').length,stop:selected.filter(z=>z.hit==='stop').length};
+}
+function holdingStatsMarkup(rows){
+ const line=(label,z)=>'<div>'+label+' · '+z.count+'건 / 후속 관측 '+z.observed+'건 · 평균 '+(z.avg==null?'미관측':pct(z.avg))+' · 목표 '+z.target+' / 손절 '+z.stop+'</div>';
+ return '<details><summary>기간·판단 유형별 관측 통계</summary>'+[7,30,90].map(d=>line(d+'일',holdingHistoryStats(rows,d))).join('')+[1,2,3,4,5].map((rank,i)=>line(['손절 검토','축소 검토','이익 실현 검토','유지 검토','보유 관찰'][i]+' (90일)',holdingHistoryStats(rows.filter(z=>z.rank===rank),90))).join('')+'<small>관측기간이 서로 다른 단순 평균 · 실제 체결 수익률이나 승률 아님</small></details>';
+}
 function recordHoldingHistory(row){
  if(!accountConnected||!currentAccountId()||row.type!=='held')return;
- try{const key=holdingHistoryKey(),old=loadJson(key,[]),next=holdingHistoryUpdate(old,row);if(next!==old)saveJson(key,next)}catch(e){console.warn('Holding observation history unavailable')}
+ try{const key=holdingHistoryKey(),old=loadJson(key,[]),next=holdingHistoryUpdate(old,row);if(next!==old){saveJson(key,next);syncHoldingHistory()}}catch(e){console.warn('Holding observation history unavailable')}
 }
 function holdingHistoryMarkup(row){
  if(!accountConnected||!currentAccountId())return '';
  const x=row.last?.item,key=String(x?.market||row.market)+'|'+String(x?.code||row.code)+'|'+String(row.id);
  const history=loadJson(holdingHistoryKey(),[]);
- const rows=(Array.isArray(history)?history:[]).filter(z=>z.key===key).slice(0,10);
- return '<details><summary>판단 이력 · 최근 '+rows.length+'건</summary><small>이 기기·계정의 검증 시세 관측 기록. 실제 매도 체결 아님. 관측 사이 가격 도달 여부는 미확인.</small>'+rows.map(z=>'<div style="border-bottom:1px solid #94a3b8;padding:8px 0;overflow-wrap:anywhere"><b>'+escapeText(z.label)+'</b> · '+escapeText(dateLabel(z.quoteAt))+'<br>판단 당시 '+escapeText(String(z.native))+' · 이후 관측 수익률 <b style="color:'+pnlColor(z.returnPct)+'">'+(z.returnPct==null?'미관측':pct(z.returnPct))+'</b> · '+(z.hit==='stop'?'손절 기준 관측':z.hit==='target'?'목표 기준 관측':'기준 도달 미관측')+'</div>').join('')+'</details>';
+ const all=(Array.isArray(history)?history:[]).filter(z=>z.key===key),rows=all.slice(0,10);
+ return '<small>'+escapeText(holdingHistorySyncStatus)+'</small>'+holdingStatsMarkup(all)+'<details><summary>판단 이력 · 최근 '+rows.length+'건</summary><small>계정별 클라이언트 시세 관측 기록. 실제 매도 체결 아님. 관측 사이 가격 도달 여부는 미확인.</small>'+rows.map(z=>'<div style="border-bottom:1px solid #94a3b8;padding:8px 0;overflow-wrap:anywhere"><b>'+escapeText(z.label)+'</b> · '+escapeText(dateLabel(z.quoteAt))+'<br>판단 당시 '+escapeText(String(z.native))+' · 이후 관측 수익률 <b style="color:'+pnlColor(z.returnPct)+'">'+(z.returnPct==null?'미관측':pct(z.returnPct))+'</b> · '+(z.hit==='stop'?'손절 기준 관측':z.hit==='target'?'목표 기준 관측':'기준 도달 미관측')+'</div>').join('')+'</details>';
 }
 function holdingReviewMarkup(row,total){
  const d=holdingReview(row),m=holdingRiskMetrics(row,total);
