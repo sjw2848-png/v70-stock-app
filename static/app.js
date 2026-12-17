@@ -593,7 +593,7 @@ function updateStorageDiagnostics(storage){
  lastStorageStatus=storage||lastStorageStatus;const el=$('storageDiagnostics');if(!el)return;const st=lastStorageStatus||{};
  if(st.durability==='database'){el.dataset.state='ok';el.innerHTML=`💾 <b>PostgreSQL 영구저장 연결됨</b> · ${st.database_source||'DATABASE_URL'} · 전용 ${st.database_namespace||'stock_app_state'} 테이블 · 계정/보유종목 자동저장`;}
  else if(st.durability==='persistent-disk'){el.dataset.state='ok';el.innerHTML='💾 <b>Persistent Disk 감지</b> · 계정/보유종목 파일을 영구 디스크에 저장합니다.'}
- else{el.dataset.state='warn';el.innerHTML='⚠️ <b>PostgreSQL 미연결</b> · 파일 임시저장만 사용 중입니다. V78.9.0 Blueprint DB 자동연결을 적용하거나 기존 로또 DB의 Internal URL을 DATABASE_URL에 연결하세요.'}
+ else{el.dataset.state='warn';el.innerHTML='⚠️ <b>PostgreSQL 미연결</b> · 서버 파일 임시저장만 사용 중입니다. 주식 전용 PostgreSQL을 연결하고 DATABASE_URL을 설정해야 계정·보유종목·분석 이력이 서버에 영구 저장됩니다. 배포 전 보유/관심종목 백업을 권장합니다.'}
  if(st.last_error){el.dataset.state='warn';el.innerHTML+=`<br><small>DB 오류: ${escapeText(st.last_error)}</small>`}
 }
 function updateSyncDiagnostics(patch={}){
