@@ -59,5 +59,23 @@ const sellButton=w.document.querySelector('#tradeSellList [data-sell-pct="50"]')
 assert(sellButton);sellButton.click();
 assert(w.document.querySelector('#tradeSellList [data-sell-result]').textContent.includes('2주 매도'));
 assert.equal(w.document.querySelector('#tradeSellList [data-copy-sell]').disabled,false);
+// V82: after-close analysis persists only a completed daily bar and revalidates on the next session.
+const closeSessions={KR:{market:'KR',open:false,state:'after',label:'장 마감',date:'2026-12-17',local_time:'16:00',calendar_covered:true},US:{market:'US',open:false,state:'after',label:'장 마감',date:'2026-12-17',local_time:'16:00',calendar_covered:true}};
+const closeCandidate={...item('KR'),price_native:10250,price_krw:10250,price_as_of:'2026-12-17',session_progress_pct:100,ma5_krw:10400,ma20_krw:10000,recent5_pct:3,recent20_pct:8,recent60_pct:14,momentum:70,opportunity_score:80,rvol_raw:1.8,rsi:62,atr_pct:3.2,macd_bull:true,above_ma20:true,pivot_s1_krw:9800,pivot_r1_krw:10700,data_quality:{score:90},hard_block:false,risk_flags:[]};
+run("localStorage.removeItem('v82_next_session_watch_v1');setServerSessions("+JSON.stringify(closeSessions)+");allResults=["+JSON.stringify(closeCandidate)+"];currentAnalysisData={generated_at:'2026-12-17T07:00:00Z',results:allResults};window.renderTradeDecision();");
+const savedWatch=JSON.parse(w.localStorage.getItem('v82_next_session_watch_v1'));
+assert.equal(savedWatch.KR.closeDate,'2026-12-17');
+assert.equal(savedWatch.KR.nextSessionDate,'2026-12-18');
+assert.equal(savedWatch.KR.items.length,1);
+assert(w.document.querySelector('#tradeNextWatchListKR').textContent.includes('전일 종가'));
+assert(w.document.querySelector('#tradeNextWatchListKR').textContent.includes('다음 거래일'));
+assert(w.document.querySelector('#tradeSessionGuide').textContent.includes('장 마감'));
+const nextSessions={KR:{market:'KR',open:true,state:'regular',label:'정규장 거래중',date:'2026-12-18',local_time:'10:00',calendar_covered:true},US:{market:'US',open:false,state:'after',label:'장 마감',date:'2026-12-17',local_time:'16:00',calendar_covered:true}};
+run("setServerSessions("+JSON.stringify(nextSessions)+");window.renderTradeDecision();");
+assert(w.document.querySelector('#tradeNextWatchListKR').textContent.includes('오늘 장중'));
+const watchAnalyze=w.document.querySelector('#tradeNextWatchListKR [data-watch-analyze]');
+assert(watchAnalyze);watchAnalyze.click();await wait(30);
+assert.equal(w.document.querySelector('#liveSearchInput').value,'005930');
+assert.equal(w.document.querySelector('#liveSearchMarket').value,'KR');
 assert.equal(errors.length,0,errors.join('\n'));console.log('UI DOM flows PASS: radar market order, leader rows, replay, backtest, company input, 15 sections, USD, invalidation, dual-market report, unknown gates.');
 dom.window.close();fs.rmSync(temp,{recursive:true,force:true});})().catch(e=>{console.error(e);dom.window.close();fs.rmSync(temp,{recursive:true,force:true});process.exitCode=1});
