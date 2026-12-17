@@ -25,12 +25,14 @@
   return tradeQuoteFresh(item)&&tradeLevelsValid(item)&&!item.hard_block;
  }
  function tradeBuyWaitReason(item){
-  const tier=candidateTier(item),qty=Number(item?.qty||0);
+  const tier=candidateTier(item),qty=Number(item?.qty||0),session=sessionForItem(item);
+  if(session.open!==true){
+   const closeDate=tradeLatestCloseDate(itemMarket(item),session),nextDate=tradeNextTradingDate(itemMarket(item),closeDate);
+   return `${session.label||'정규장 외 시간'} · ${tradeDateLabel(nextDate)} 다음 거래일에 시초가·거래량·실시간 호가를 다시 확인해야 합니다. 현재 종가 참고값만으로 매수하지 마세요.`;
+  }
   if(tier==='queue')return item.candidate_reason||'종목 기준은 통과했지만 계좌 위험한도 배정 순서를 기다립니다.';
   if(tier==='watch')return item.candidate_reason||'진입조건이 아직 완성되지 않았습니다. 가격·거래량을 기다립니다.';
   if(qty<=0)return '배정 수량이 0주입니다. 종목당 예산과 1회 허용손실 설정을 확인하세요.';
-  const session=sessionForItem(item);
-  if(session.open!==true)return `${session.label||'정규장 외 시간'} · 다음 정규장에 다시 확인하세요.`;
   if(item.leader?.state!=='review')return '주도주·위험 검증이 완료되지 않았습니다.';
   const missing=requiredBuyGates.filter(key=>leaderGateStatus(item,key)!=='PASS');
   if(missing.length)return `검증 대기: ${missing.join(' · ')}`;
@@ -53,15 +55,171 @@
  function tradePriceLabel(item,krw){return tradeCurrencyValue(item,tradeNativeFromKrw(item,krw))}
  function tradeQuoteLabel(item,quote){return tradeCurrencyValue(item,quote)}
  function tradeStamp(item){
-  return item?.leader?.metrics?.quote_time||item?.leader?.evaluated_at||item?.price_as_of||currentAnalysisData?.generated_at||'';
+  const session=sessionForItem(item);
+  return session.open?(item?.leader?.metrics?.quote_time||item?.leader?.evaluated_at||item?.price_as_of||''):(item?.price_as_of||item?.leader?.metrics?.quote_time||currentAnalysisData?.generated_at||'');
  }
  function tradeBuyStatus(item){
   if(tradeBuyReady(item))return{label:'매수 검토 가능 · 모든 실행검증 통과',tone:'good'};
-  const tier=candidateTier(item);
+  const session=sessionForItem(item),tier=candidateTier(item);
+  if(!session.open){
+   const before=['pre_wait','preopen','premarket'].includes(session.state);
+   return{label:before?'개장 전 · 종가 관찰':'장 마감 · 다음 장 재검증',tone:'neutral'};
+  }
   if(tier==='queue')return{label:'기준 통과 · 계좌 위험한도 대기',tone:'warn'};
   if(tier==='watch')return{label:'진입 조건 대기',tone:'neutral'};
   return{label:'매수 조건 통과 · 최종 검증 대기',tone:'warn'};
  }
+ const NEXT_WATCH_KEY='v82_next_session_watch_v1';
+ function tradeWatchStoreLoad(){
+  try{const data=JSON.parse(localStorage.getItem(NEXT_WATCH_KEY)||'{}');return data&&typeof data==='object'?data:{}}catch(e){return{}}
+ }
+ function tradeWatchStoreSave(data){try{localStorage.setItem(NEXT_WATCH_KEY,JSON.stringify(data));return true}catch(e){return false}}
+ function tradeShiftDate(date,days){
+  const d=new Date(String(date||'')+'T12:00:00Z');if(Number.isNaN(d.getTime()))return'';
+  d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);
+ }
+ function tradeTradingDay(date,market){
+  if(!date)return false;const d=new Date(date+'T12:00:00Z'),day=d.getUTCDay();
+  if(day===0||day===6)return false;
+  const holidays=market==='US'?US_HOLIDAYS:KR_HOLIDAYS;
+  return !(holidays&&holidays.has(date));
+ }
+ function tradeSessionDate(market){
+  const session=marketSession(market),tz=market==='US'?'America/New_York':'Asia/Seoul';
+  return session.date||zoneNow(tz).date;
+ }
+ function tradeLatestCloseDate(market,session=marketSession(market)){
+  let date=tradeSessionDate(market);
+  if(session.open||session.state==='closed'||['pre_wait','preopen','premarket'].includes(session.state))date=tradeShiftDate(date,-1);
+  for(let i=0;i<12&&!tradeTradingDay(date,market);i++)date=tradeShiftDate(date,-1);
+  return date;
+ }
+ function tradeNextTradingDate(market,fromDate){
+  let date=tradeShiftDate(fromDate,1);
+  for(let i=0;i<12&&!tradeTradingDay(date,market);i++)date=tradeShiftDate(date,1);
+  return date;
+ }
+ function tradeDateLabel(date){
+  if(!date)return'거래일 미확인';
+  const d=new Date(date+'T12:00:00Z');
+  return new Intl.DateTimeFormat('ko-KR',{timeZone:'UTC',month:'long',day:'numeric',weekday:'short'}).format(d);
+ }
+ function tradeSessionDescription(market){
+  const s=marketSession(market),name=market==='US'?'미국':'한국';
+  if(s.open)return `${name} 정규장 거래중 · 실시간 매수·매도 재검증`;
+  if(['pre_wait','preopen','premarket'].includes(s.state))return `${name} 개장 전 · 전일 종가 관찰목록 확인`;
+  return `${name} 장 마감 · 다음 거래일 관찰목록 확인`;
+ }
+ function tradeRenderSessionGuide(){
+  const kr=marketSession('KR'),us=marketSession('US'),pill=$('tradeModePill'),guide=$('tradeSessionGuide');
+  const active=kr.open||us.open,pre=['pre_wait','preopen','premarket'].includes(kr.state)||['pre_wait','preopen','premarket'].includes(us.state);
+  if(pill)pill.textContent=active?'정규장 진행 중':pre?'개장 전 준비':'장 마감 · 다음 장 준비';
+  if(guide)guide.innerHTML=`🇰🇷 ${escapeText(tradeSessionDescription('KR'))} · ${escapeText(kr.local_time||'')}<br>🇺🇸 ${escapeText(tradeSessionDescription('US'))} · ${escapeText(us.local_time||'')}<br><b>판단 원칙:</b> 장중은 실시간 호가 검증, 장 마감·개장 전은 확정 일봉 종가 기준 관찰만 합니다. 다음 정규장에 시초가 갭·거래량·호가를 다시 확인합니다.`;
+ }
+ function tradeWatchScore(item){
+  const close=Number(item.price_krw||0),ma5=Number(item.ma5_krw||0),ma20=Number(item.ma20_krw||0);
+  const r5=Number(item.recent5_pct||0),r20=Number(item.recent20_pct||0),r60=Number(item.recent60_pct||0);
+  const rvol=Number(item.rvol_raw??item.rvol??0),rsi=Number(item.rsi??50),atr=Number(item.atr_pct||0);
+  const momentum=Number(item.momentum||0),opportunity=Number(item.opportunity_score||0);
+  const above20=close>0&&ma20>0&&close>=ma20,maStack=ma5>0&&ma20>0&&ma5>ma20;
+  const trend=above20&&r20>0&&(maStack||item.macd_bull||r5>=0);
+  const recovery=(maStack||above20)&&r20>-3&&r5>=-6;
+  if(!trend&&!recovery)return null;
+  if(rsi>=82||atr>=12||r5>=25||Number(item.current_day_pct||0)>=15)return null;
+  let score=(above20?22:0)+(maStack?15:0)+(r20>0?12:0)+(r60>0?5:0)+(r5>0?8:(r5>-3?4:0))+(item.macd_bull?8:0)+(rvol>=1.5?10:(rvol>=1.1?6:0))+(momentum>=70?8:(momentum>=60?5:0))+(opportunity>=70?8:(opportunity>=55?4:0));
+  if(rsi>75)score-=7;if(atr>8)score-=6;if(Number(item.current_day_pct||0)>10)score-=6;
+  score-=Math.min(12,(item.risk_flags||[]).length*3);
+  score=Math.max(0,Math.min(100,Math.round(score)));
+  const type=above20&&maStack&&r5>0&&item.macd_bull?'상승 추세 유지':above20&&r5<0&&r20>0?'추세 속 눌림':above20&&rvol>=1.5?'거래량 돌파 관찰':'추세 회복 관찰';
+  const reasons=[];
+  if(above20)reasons.push('종가 20일선 위');if(maStack)reasons.push('5일선 20일선 상회');
+  if(r20>0)reasons.push(`20일 수익률 +${r20.toFixed(1)}%`);if(item.macd_bull)reasons.push('MACD 상승');if(rvol>=1.1)reasons.push(`종가 거래량 ${rvol.toFixed(1)}배`);
+  let nextRule='시초 갭이 크면 추격하지 말고 첫 15분 가격·거래량과 20일선 지지를 재확인합니다.';
+  if(type==='추세 속 눌림')nextRule=' 20일선 위에서 지지되는지 확인하고, 전일 저가 이탈 시 관찰을 보류합니다.';
+  else if(type==='거래량 돌파 관찰')nextRule='전일 고가·피봇 저항 돌파 후 거래량이 유지되는지 확인합니다.';
+  else if(type==='추세 회복 관찰')nextRule='5일선 회복과 20일선 위 안착을 확인하기 전에는 진입하지 않습니다.';
+  return{score,type,reason:reasons.join(' · ')||'종가 추세 관찰',nextRule};
+ }
+ function tradeBuildWatchItem(item,closeDate,nextDate){
+  const signal=tradeWatchScore(item);if(!signal)return null;
+  const priceDate=String(item.price_as_of||'').slice(0,10);
+  if(!item.ok||item.hard_block||item.held_price_krw||!item.price_native||priceDate!==closeDate||Number(item.session_progress_pct||0)<99)return null;
+  const quality=Number(item.data_quality?.score??item.data_quality_score??0);
+  if(quality>0&&quality<55)return null;
+  if(signal.score<48)return null;
+  return{
+   market:itemMarket(item),code:String(item.code||''),name:item.name||item.code,category:item.category||'KR',sector:item.sector||'',
+   closeDate,nextSessionDate:nextDate,closeNative:Number(item.price_native),closeKrw:Number(item.price_krw||0),
+   currency:item.currency|| (itemMarket(item)==='US'?'USD':'KRW'),recent5:Number(item.recent5_pct||0),recent20:Number(item.recent20_pct||0),
+   recent60:Number(item.recent60_pct||0),ma5Krw:Number(item.ma5_krw||0),ma20Krw:Number(item.ma20_krw||0),
+   rsi:Number(item.rsi??0),rvol:Number(item.rvol_raw??item.rvol??0),atr:Number(item.atr_pct||0),
+   macdBull:!!item.macd_bull,aboveMa20:!!item.above_ma20,score:signal.score,type:signal.type,reason:signal.reason,nextRule:signal.nextRule,
+   pivotS1Krw:Number(item.pivot_s1_krw||0),pivotR1Krw:Number(item.pivot_r1_krw||0),
+   entryKrw:Number(item.entry_krw||0),targetKrw:Number(item.target1_krw||0),stopKrw:Number(item.stop1_krw||0),
+   priceAsOf:String(item.price_as_of||''),dataQuality:quality
+  };
+ }
+ function tradeWatchPrice(item,krwValue){
+  const value=tradeNativeFromKrw(item,krwValue);return tradeCurrencyValue(item,value);
+ }
+ function tradeWatchCard(watch,session){
+  const market=watch.market,live=allResults.find(x=>itemMarket(x)===market&&String(x.code||'').toUpperCase()===String(watch.code||'').toUpperCase());
+  const liveReady=!!live&&tradeBuyReady(live),sessionDate=tradeSessionDate(market);
+  const isToday=sessionDate===watch.nextSessionDate,expired=sessionDate>watch.nextSessionDate;
+  const liveText=expired?'관찰일 경과 · 최신 종가 분석 필요':session.open?(liveReady?'당일 실시간 검증 통과 · 매수 검토 화면에서 최종 확인':'오늘 장중 · 실시간 호가·위험 재검증 필요'):isToday?'오늘 개장 전 · 시초가 확인 대기':'다음 거래일 개장 후 재검증';
+  const ma5=tradeWatchPrice({market:watch.market,price_native:watch.closeNative,price_krw:watch.closeKrw},watch.ma5Krw);
+  const ma20=tradeWatchPrice({market:watch.market,price_native:watch.closeNative,price_krw:watch.closeKrw},watch.ma20Krw);
+  const s1=tradeWatchPrice({market:watch.market,price_native:watch.closeNative,price_krw:watch.closeKrw},watch.pivotS1Krw);
+  const r1=tradeWatchPrice({market:watch.market,price_native:watch.closeNative,price_krw:watch.closeKrw},watch.pivotR1Krw);
+  const price=tradeCurrencyValue({market:watch.market},watch.closeNative);
+  return `<article class="trade-watch-card">
+   <div class="trade-watch-card-head"><div><b>${escapeText(watch.name)}</b><small>${escapeText(watch.code)} · ${market==='US'?'미국':'한국'} ${watch.category==='ETF'?'ETF':'개별주'} · ${escapeText(watch.sector||'섹터 미확인')}</small></div><span class="trade-watch-type">${escapeText(watch.type)} · ${watch.score}점</span></div>
+   <div class="trade-watch-kpis">
+    <span>전일 종가<b>${escapeText(price)}</b></span><span>5일 / 20일<b>${pct(watch.recent5)} / ${pct(watch.recent20)}</b></span><span>RSI / 거래량<b>${watch.rsi?watch.rsi.toFixed(0):'-'} / ${watch.rvol.toFixed(1)}배</b></span>
+    <span>MA5 / MA20<b>${escapeText(ma5)} / ${escapeText(ma20)}</b></span><span>피봇 지지 S1<b>${escapeText(s1)}</b></span><span>피봇 저항 R1<b>${escapeText(r1)}</b></span>
+   </div>
+   <div class="trade-watch-levels">종가 기준일 ${escapeText(tradeDateLabel(watch.closeDate))} · 다음 거래일 ${escapeText(tradeDateLabel(watch.nextSessionDate))} · MACD ${watch.macdBull?'상승':'미확인/약세'} · ATR ${watch.atr.toFixed(1)}%</div>
+   <div class="trade-watch-reason">관찰 근거: ${escapeText(watch.reason)}</div><div class="trade-watch-next-rule">다음 장 확인: ${escapeText(watch.nextRule)}</div>
+   <div class="trade-watch-live ${liveReady?'good':''}">${escapeText(liveText)}</div>
+   <div class="trade-watch-card-actions"><small>종가 자료 · 실시간 체결 미검증</small><button type="button" class="ghost small" data-watch-analyze="${escapeText(market)}" data-watch-code="${escapeText(watch.code)}">다음 장 개별 재분석</button></div>
+  </article>`;
+ }
+ function tradeUpdateAfterCloseWatchlist(){
+  const store=tradeWatchStoreLoad(),status={};
+  for(const market of ['KR','US']){
+   const session=marketSession(market);
+   if(session.open){status[market]='정규장 진행 중 · 저장된 전일 관찰목록은 당일 재검증용';continue}
+   const closeDate=tradeLatestCloseDate(market,session),nextDate=tradeNextTradingDate(market,closeDate);
+   const fresh=allResults.filter(x=>itemMarket(x)===market&&String(x.price_as_of||'').slice(0,10)===closeDate&&Number(x.session_progress_pct||0)>=99);
+   if(fresh.length){
+    const rows=fresh.map(x=>tradeBuildWatchItem(x,closeDate,nextDate)).filter(Boolean).sort((a,b)=b.score-a.score).slice(0,5);
+    const old=store[market];
+    if(!old||old.closeDate!==closeDate||old.analysisAt!==currentAnalysisData?.generated_at||JSON.stringify(old.items)!==JSON.stringify(rows)){
+     store[market]={market,closeDate,nextSessionDate:nextDate,analysisAt:currentAnalysisData?.generated_at||'',savedAt:new Date().toISOString(),items:rows};
+     tradeWatchStoreSave(store);
+    }
+    status[market]=`종가 자료 확인 · ${tradeDateLabel(closeDate)} 기준`;
+   }else{
+    status[market]=`종가 자료 대기 · 기준일 ${closeDate}`;
+   }
+  }
+  return{store:tradeWatchStoreLoad(),status};
+ }
+ function tradeRenderNextWatchlist(){
+  const result=tradeUpdateAfterCloseWatchlist(),store=result.store;
+  for(const market of ['KR','US']){
+   const box=$(`tradeNextWatchList${market}`),meta=$(`tradeNextWatchMeta${market}`),pack=store[market],session=marketSession(market);
+   if(meta)meta.textContent=pack?`${result.status[market]} · 다음 거래일 ${tradeDateLabel(pack.nextSessionDate)}`:result.status[market];
+   if(!box)continue;
+   if(!pack){box.innerHTML='<div class="trade-empty">확정 종가 자료가 확인되면 관찰목록을 자동 편성합니다. 장중 데이터나 미완성 일봉은 관찰목록에 저장하지 않습니다.</div>';continue}
+   const expired=tradeSessionDate(market)>pack.nextSessionDate;
+   if(!pack.items?.length){box.innerHTML=expired?'<div class="trade-empty">이전 관찰목록의 유효 거래일이 지났습니다. 최신 종가 분석 후 새로 편성하세요.</div>':`<div class="trade-empty">${tradeDateLabel(pack.nextSessionDate)} 다음 거래일 기준으로 종가 추세를 확인했지만 관찰 기준을 통과한 종목이 없습니다.</div>`;continue}
+   box.innerHTML=pack.items.map(x=>tradeWatchCard(x,session)).join('');
+  }
+  const summary=$('tradeNextWatchSummary');
+  if(summary){const all=['KR','US'].map(m=>store[m]?.items?.length||0);summary.textContent=`한국 ${all[0]}개 · 미국 ${all[1]}개 · 종가 기준`;}
+ }
+
  function tradeSplitText(item,key){
   const rows=item?.split_plan?.[key]||[];
   if(!rows.length)return key==='buy_tranches'?(item?.buy_rule||'분할매수 계획 미확인'):(item?.sell_plan||'분할매도 계획 미확인');
@@ -70,16 +228,17 @@
  function tradeBuyCard(item){
   const ready=tradeBuyReady(item),status=tradeBuyStatus(item),market=itemMarket(item)==='US'?'미국':'한국';
   const kind=item.category==='ETF'?'ETF':'개별주',key=encodeURIComponent(resultKey(item));
-  const quote=Number(item?.leader?.metrics?.quote_price||0),qty=Number(item.qty||0);
+  const quote=Number(item?.leader?.metrics?.quote_price||0),qty=Number(item.qty||0),session=sessionForItem(item);
   const invested=Number(item.invested_krw||qty*Number(item.entry_krw||0));
   const risk=Number(item.planned_risk_krw||item.expected_loss_krw||0);
-  const quoteText=quote>0?tradeQuoteLabel(item,quote):`미확인 · 분석기준 ${tradePriceLabel(item,item.price_krw)}`;
+  const quoteText=ready&&quote>0?tradeQuoteLabel(item,quote):tradePriceLabel(item,item.price_krw);
+  const quoteLabel=ready?'검증 호가':session.open?'분석 기준가':'최근 확정 일봉 종가';
   const buyPlan=tradeSplitText(item,'buy_tranches'),sellPlan=tradeSplitText(item,'sell_tranches');
   const reason=ready?'정규장·실시간 호가·가격 일치·일봉 기준을 모두 확인했습니다.':tradeBuyWaitReason(item);
   return `<article class="trade-card trade-buy-card">
    <div class="trade-card-head"><div><span class="trade-market">${market} · ${kind}</span><h4>${escapeText(item.name||item.code)}</h4><small>${escapeText(item.code||'')} · ${escapeText(item.sector||'')}</small></div><span class="trade-state trade-${status.tone}">${escapeText(status.label)}</span></div>
    <div class="trade-order-grid">
-    <div><span>${ready?'검증 호가':'최근 수집 호가'}</span><b>${escapeText(quoteText)}</b></div>
+    <div><span>${quoteLabel}</span><b>${escapeText(quoteText)}</b></div>
     <div><span>진입 참고가</span><b>${escapeText(tradePriceLabel(item,item.entry_krw))}</b></div>
     <div><span>1차 목표</span><b class="trade-positive">${escapeText(tradePriceLabel(item,item.target1_krw))}</b></div>
     <div><span>손절 기준</span><b class="trade-negative">${escapeText(tradePriceLabel(item,item.stop1_krw))}</b></div>
@@ -198,8 +357,9 @@
  function renderTradeDecision(){
   const root=$('tradeDecisionSection');if(!root)return;
   const generated=currentAnalysisData?.generated_at||'';
+  tradeRenderSessionGuide();tradeRenderNextWatchlist();
   const meta=$('tradeDecisionMeta');
-  if(meta)meta.textContent=`시장 분석: ${generated?dateLabel(generated):'최신 분석 전'} · ${sessionSummary()} · 매수 즉시검토는 실시간 호가·가격 일치·정규장 5개 검증을 모두 통과한 경우에만 표시합니다.`;
+  if(meta)meta.textContent=`시장 분석: ${generated?dateLabel(generated):'최신 분석 전'} · ${sessionSummary()} · 장중에는 실시간 호가 검증, 장 마감 후에는 확정 종가·추세 관찰목록을 표시합니다.`;
   const candidates=allResults.filter(x=>x?.ok&&['buy','queue','watch'].includes(candidateTier(x)));
   const tierOrder={buy:0,queue:1,watch:2};
   const sortCandidates=(items)=>[...items].sort((a,b)=>Number(tradeBuyReady(b))-Number(tradeBuyReady(a))||
@@ -251,6 +411,17 @@
    }
    const copySell=target.closest?.('[data-copy-sell]');
    if(copySell){const row=findHolding(copySell.dataset.copySell),percent=Number(copySell.dataset.sellCopyPct),metrics=row?holdingRiskMetrics(row,NaN):null;if(row&&metrics&&percent>0)copyTradeText(tradeSellNote(row,metrics,percent));else{const s=$('tradeDecisionStatus');if(s)s.textContent='매도안 복사 전 최신 보유종목 분석이 필요합니다.'}return}
+   const watchAnalyze=target.closest?.('[data-watch-analyze]');
+   if(watchAnalyze){
+    const market=watchAnalyze.dataset.watchAnalyze,code=watchAnalyze.dataset.watchCode;
+    if($('liveSearchInput'))$('liveSearchInput').value=code||'';
+    if($('liveSearchMarket'))$('liveSearchMarket').value=market||'KR';
+    if($('liveSearchAvgPrice'))$('liveSearchAvgPrice').value='';
+    if($('liveSearchHeldQty'))$('liveSearchHeldQty').value='';
+    window.StockScreens?.openSection('liveSearchSection');
+    if(typeof window.liveSearch==='function')window.liveSearch();
+    return;
+   }
    const refreshOne=target.closest?.('[data-trade-refresh-holding]');
    if(refreshOne){const row=findHolding(refreshOne.dataset.tradeRefreshHolding);if(row){const old=$('tradeDecisionStatus');if(old)old.textContent=`${row.name||row.code||row.query} 최신분석을 시작합니다.`;refreshOne.disabled=true;refreshOne.textContent='분석중…';analyzePortfolioRow(row,true).then(()=>{renderPortfolio();refreshOne.disabled=false;refreshOne.textContent='이 종목 최신분석'}).catch(()=>{refreshOne.disabled=false;refreshOne.textContent='이 종목 최신분석'})}return}
   });
