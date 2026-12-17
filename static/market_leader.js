@@ -13,9 +13,16 @@ function leaderDecision(r){
  if(!Number.isFinite(age)||age>180000||age<0)return {label:'매수 대기 · 분석 갱신 필요',color:'#a16207',blocked:false};
  return {label:'조건부 매수 검토 · 주문 전 시세 확인',color:'#b91c1c',blocked:false};
 }
+function leaderRiskScenario(r, riskPct=3){
+ const d=leaderDecision(r),v=r.metrics||{},entry=Number(v.pivot);
+ if(d.blocked||!Number.isFinite(entry)||entry<=0||!Number.isFinite(riskPct)||riskPct<=0||riskPct>=100)return null;
+ const risk=entry*riskPct/100;
+ return {entry,stop:entry-risk,target1:entry+risk,target2:entry+2*risk,riskPct};
+}
 function leaderDecisionMarkup(r){
- const d=leaderDecision(r),v=r.metrics||{};
- return `<div style="border-left:5px solid ${d.color};padding:12px;margin:10px 0;background:#f1f5f9;color:#0f172a;border-radius:8px"><strong style="color:${d.color}">${escapeText(d.label)}</strong>${d.blocked?'':`<div>분석 가격 <b>${leaderPrice(v.price,r.market)}</b> · 돌파 관찰 기준 <b>${leaderPrice(v.pivot,r.market)}</b></div>`}<small>목표가·손절가·보유 종목 매도 판단은 별도 검증 필요</small></div>`;
+ const d=leaderDecision(r),v=r.metrics||{},plan=leaderRiskScenario(r);
+ const price=x=>leaderPrice(x,r.market);
+ return `<div style="border-left:5px solid ${d.color};padding:12px;margin:10px 0;background:#f1f5f9;color:#0f172a;border-radius:8px"><strong style="color:${d.color}">${escapeText(d.label)}</strong>${d.blocked?'':`<div>분석 가격 <b>${price(v.price)}</b> · 돌파 관찰 기준 <b>${price(v.pivot)}</b></div>`}${plan?`<details><summary>위험관리 가정 시나리오 (3% / 1R·2R)</summary><div class="leader-kpis"><span>가정 진입<b>${price(plan.entry)}</b></span><span style="color:#1d4ed8">가정 손절<b>${price(plan.stop)}</b></span><span style="color:#b91c1c">1R 목표<b>${price(plan.target1)}</b></span><span style="color:#b91c1c">2R 목표<b>${price(plan.target2)}</b></span></div><small>60일 기준점 진입 가정. 3% 고정 위험 예시이며 변동성·수수료·슬리피지 미반영. 예측 목표가 또는 실제 주문 신호 아님.</small></details>`:''}<small>보유 종목 매도 판단은 별도 검증 필요</small></div>`;
 }
 function renderLeaders(pack){
  const rows=pack?.items||[];const box=$('leaderList');if(!box)return;
