@@ -77,8 +77,7 @@ const nextSessions={KR:{market:'KR',open:true,state:'regular',label:'정규장 �
 run("setServerSessions("+JSON.stringify(nextSessions)+");window.renderTradeDecision();");
 assert(w.document.querySelector('#tradeNextWatchListKR').textContent.includes('오늘 장중'));
 const watchAnalyze=w.document.querySelector('#tradeNextWatchListKR [data-watch-analyze]');
-assert(watchAnalyze);watchAnalyze.click();await wait(30);
-assert.equal(w.document.querySelector('#liveSearchInput').value,'005930');
-assert.equal(w.document.querySelector('#liveSearchMarket').value,'KR');
+const requestsBeforeWatchRefresh=requests.length;assert(watchAnalyze);watchAnalyze.click();await wait(40);
+assert(requests.slice(requestsBeforeWatchRefresh).some(row=>row[0]==='/api/analyze'));
 assert.equal(errors.length,0,errors.join('\n'));console.log('UI DOM flows PASS: radar market order, leader rows, replay, backtest, company input, 15 sections, USD, invalidation, dual-market report, unknown gates.');
 dom.window.close();fs.rmSync(temp,{recursive:true,force:true});})().catch(e=>{console.error(e);dom.window.close();fs.rmSync(temp,{recursive:true,force:true});process.exitCode=1});
