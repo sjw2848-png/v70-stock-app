@@ -80,3 +80,10 @@ assert.equal(cells['.pm-t1'].textContent,'120');
 assert.equal(cells['.pm-x1'].textContent,'90');
 assert.equal(cells['.pm-t2'].textContent,'미확인');
 console.log('Price map and portfolio semantic colors passed');
+
+const diagram=context.leaderScenarioChart(atr,'US');
+assert.match(diagram,/실제 시세 차트 아님/);
+for(const color of ['#2563eb','#0e7490','#b91c1c'])assert(diagram.includes(color));
+assert.equal(context.leaderScenarioChart(null,'US'),'');
+assert.equal(context.leaderScenarioChart({...atr,stop:atr.entry},'US'),'');
+console.log('Scenario diagram color and invalid data checks passed');
