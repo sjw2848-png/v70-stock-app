@@ -192,7 +192,7 @@
    const closeDate=tradeLatestCloseDate(market,session),nextDate=tradeNextTradingDate(market,closeDate);
    const fresh=allResults.filter(x=>itemMarket(x)===market&&String(x.price_as_of||'').slice(0,10)===closeDate&&Number(x.session_progress_pct||0)>=99);
    if(fresh.length){
-    const rows=fresh.map(x=>tradeBuildWatchItem(x,closeDate,nextDate)).filter(Boolean).sort((a,b)=b.score-a.score).slice(0,5);
+    const rows=fresh.map(x=>tradeBuildWatchItem(x,closeDate,nextDate)).filter(Boolean).sort((a,b)=>b.score-a.score).slice(0,5);
     const old=store[market];
     if(!old||old.closeDate!==closeDate||old.analysisAt!==currentAnalysisData?.generated_at||JSON.stringify(old.items)!==JSON.stringify(rows)){
      store[market]={market,closeDate,nextSessionDate:nextDate,analysisAt:currentAnalysisData?.generated_at||'',savedAt:new Date().toISOString(),items:rows};
