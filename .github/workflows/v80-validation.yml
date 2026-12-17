@@ -2,7 +2,7 @@ name: V80 regression validation
 on:
   pull_request:
   push:
-    branches: [v80-trading-ui]
+    branches: [main, v80-trading-ui]
 permissions:
   contents: read
 jobs:
