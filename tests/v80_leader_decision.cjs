@@ -66,3 +66,17 @@ assert.equal(context.unifiedDecision({ok:true}).rank,7);
 assert.equal(context.unifiedDecision({ok:true,hard_block:true,leader:row}).rank,7);
 assert.equal(context.unifiedDecision({ok:false,leader:row}).rank,7);
 console.log('Main card shared decision assertions passed');
+
+vm.runInContext(app.slice(app.indexOf('function priceRoleColor('),app.indexOf('function renderBudgetTop(')),context);
+assert.equal(context.priceRoleColor('entry'),'#0e7490');
+assert.equal(context.priceRoleColor('target'),'#b91c1c');
+assert.equal(context.priceRoleColor('stop'),'#2563eb');
+for(const v of [null,undefined,'',0,NaN,Infinity])assert.equal(context.pnlColor(v),'#64748b');
+assert.equal(context.pnlColor(1),'#b91c1c');
+assert.equal(context.pnlColor(-1),'#2563eb');
+const cells={};context.reportNative=(_,v)=>String(v);
+context.renderPriceMap({querySelector:k=>cells[k]??={style:{}}},{target1_krw:120,stop1_krw:90});
+assert.equal(cells['.pm-t1'].textContent,'120');
+assert.equal(cells['.pm-x1'].textContent,'90');
+assert.equal(cells['.pm-t2'].textContent,'미확인');
+console.log('Price map and portfolio semantic colors passed');
