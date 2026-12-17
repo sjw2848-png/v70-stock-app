@@ -564,6 +564,75 @@ def api_leader_item():
     except Exception as e:return jsonify({'ok':False,'error':str(e)[:200]}),502
 
 
+def _chart_payload(frame, adjusted, market, now):
+    import math
+    import pandas as pd
+    rows=[]
+    if frame is None or frame.empty:
+        return rows
+    tz=market_calendar.ET if market=='US' else market_calendar.KST
+    today=now.astimezone(tz).date()
+    for idx,r in frame.sort_index().tail(260).iterrows():
+        try:
+            day=pd.Timestamp(idx).date()
+            o,h,l,c,v=[float(r[k]) for k in ('Open','High','Low','Close','Volume')]
+            if day>today or not all(math.isfinite(x) for x in (o,h,l,c,v)) or min(o,h,l,c)<=0 or v<0 or not l<=min(o,c)<=max(o,c)<=h:
+                continue
+            if rows and day.isoformat()<=rows[-1]['date']:
+                continue
+            rows.append(dict(date=day.isoformat(),open=o,high=h,low=l,close=c,volume=v))
+        except (ValueError,TypeError,KeyError,OverflowError):
+            continue
+    for i,r in enumerate(rows):
+        for n in (5,20,60):
+            r['ma'+str(n)]=sum(x['close'] for x in rows[i-n+1:i+1])/n if i+1>=n else None
+        tr=[max(rows[j]['high']-rows[j]['low'],abs(rows[j]['high']-rows[j-1]['close']),abs(rows[j]['low']-rows[j-1]['close'])) for j in range(max(1,i-13),i+1)]
+        r['atr14']=sum(tr)/14 if len(tr)==14 else None
+    return rows[-120:]
+
+
+def _chart_levels(rows):
+    """Nearest five-bar swing levels from the latest 60 daily bars; never a trade signal."""
+    window=rows[-60:]
+    if len(window)<5:
+        return {'support':None,'resistance':None,'method':'5-bar swing · latest 60 daily bars','reason':'insufficient_history'}
+    lows=[];highs=[]
+    for i in range(2,len(window)-2):
+        cur=window[i]
+        if cur['low']<=min(x['low'] for x in window[i-2:i]) and cur['low']<min(x['low'] for x in window[i+1:i+3]):
+            lows.append({'price':cur['low'],'date':cur['date']})
+        if cur['high']>=max(x['high'] for x in window[i-2:i]) and cur['high']>max(x['high'] for x in window[i+1:i+3]):
+            highs.append({'price':cur['high'],'date':cur['date']})
+    last=window[-1]['close']
+    below=[x for x in lows if x['price']<last]
+    above=[x for x in highs if x['price']>last]
+    support=max(below,key=lambda x:x['price']) if below else None
+    resistance=min(above,key=lambda x:x['price']) if above else None
+    for level,points in ((support,lows),(resistance,highs)):
+        if level:
+            level['touches']=sum(abs(x['price']/level['price']-1)<=.01 for x in points)
+    return {'support':support,'resistance':resistance,'method':'5-bar swing · latest 60 daily bars','reason':None}
+
+
+@app.post('/api/price-chart')
+def api_price_chart():
+    if not _authorized():return jsonify(ok=False,error='PIN_REQUIRED'),401
+    body=request.get_json(silent=True)
+    if not isinstance(body,dict):return jsonify(ok=False,error='invalid request'),400
+    code=str(body.get('code','')).upper();market=str(body.get('market','')).upper()
+    if market not in ('KR','US') or not re.fullmatch(r'[A-Z0-9.-]{1,15}',code):
+        return jsonify(ok=False,error='invalid market/code'),400
+    try:
+        frame,adjusted=leader_service.native_bars(code,market)
+        now=datetime.now(timezone.utc)
+        rows=_chart_payload(frame,adjusted,market,now)
+        levels=_chart_levels(rows)
+        if not rows:return jsonify(ok=False,error='가격 자료 없음'),503
+        return jsonify(ok=True,code=code,market=market,currency='USD' if market=='US' else 'KRW',adjusted=bool(adjusted),interval='1d',rows=rows,levels=levels,generated_at=now.isoformat(),expected_session=leader_service.expected_session(market,now),source='existing price provider/cache',realtime_verified=False)
+    except Exception:
+        return jsonify(ok=False,error='가격 자료 수신 실패'),502
+
+
 @app.post('/api/leader-validate')
 def api_leader_validate():
     if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401

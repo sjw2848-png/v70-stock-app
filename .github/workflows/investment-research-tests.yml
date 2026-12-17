@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, v79-7-data-accuracy]
   push:
-    branches: [main, v79-7-data-accuracy, v79-9-investment-research]
+    branches: [main, v79-7-data-accuracy, v79-9-investment-research, v86-price-chart]
   workflow_dispatch:
 
 permissions:
