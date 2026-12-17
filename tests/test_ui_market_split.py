@@ -43,7 +43,7 @@ def test_next_session_watchlist_uses_confirmed_close_and_revalidates():
     assert "v82_next_session_watch_v1" in js
     assert "당일 실시간 검증 통과" in js
     assert "다음 거래일" in app and "정규장 외 시간" in app
-    assert "실시간 체결 미검증" in html
+    assert "실시간 호가가 아니며" in html
 
 
 def test_recommendations_are_separated_by_market():
