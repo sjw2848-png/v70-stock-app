@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#07101e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="V81.0.0 매수·매도 판단" />
-  <title>V81.0.0 매수·매도 실행판</title>
+  <meta name="apple-mobile-web-app-title" content="V82.0.0 매수·매도 판단" />
+  <title>V82.0.0 매수·매도 실행판</title>
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
@@ -24,7 +24,7 @@
 <body>
   <header class="topbar">
     <div class="brand-wrap">
-      <div class="eyebrow">V81.0.0 · 매수·매도 판단과 수동주문 계획</div>
+      <div class="eyebrow">V82.0.0 · 매수·매도 판단과 수동주문 계획</div>
       <h1>오늘 매수·매도 판단</h1>
       <p id="connectionText">열자마자 YES · WAIT · NO만 먼저 확인</p>
     </div>
@@ -67,6 +67,25 @@
         <div class="trade-refresh-actions"><button id="tradeRefreshMarketBtn" class="ghost small" type="button">시장 최신분석</button><button id="tradeRefreshHoldingsBtn" class="ghost small" type="button">보유 최신분석</button></div>
       </div>
       <div id="tradeDecisionMeta" class="trade-decision-meta">최신 분석과 실시간 시세 검증을 기다리는 중입니다.</div>
+      <section class="trade-use-guide" aria-label="실제 사용 순서">
+        <div class="trade-use-head"><div><b>📌 실제 사용 순서</b><span>이 순서대로 확인하면 장중과 장 마감의 잘못된 매매 판단을 줄일 수 있습니다.</span></div><span id="tradeModePill" class="trade-mode-pill">시장 상태 확인 중</span></div>
+        <div class="trade-use-steps">
+          <div class="trade-use-step"><i>01</i><div><b>시장 상태 확인</b><small>한국·미국 정규장 / 개장 전 / 마감</small></div></div>
+          <div class="trade-use-step"><i>02</i><div><b>최신 분석 실행</b><small>시장 최신분석 · 보유 종목 최신분석</small></div></div>
+          <div class="trade-use-step"><i>03</i><div><b>매수·관찰 구분</b><small>실시간 검증 후보와 다음 장 관찰목록 구분</small></div></div>
+          <div class="trade-use-step"><i>04</i><div><b>가격·수량·위험 확인</b><small>진입·목표·손절·허용손실 확인</small></div></div>
+          <div class="trade-use-step"><i>05</i><div><b>증권사에서 직접 주문</b><small>최종 호가·잔고·수수료 재확인</small></div></div>
+        </div>
+        <div id="tradeSessionGuide" class="trade-session-guide">한국·미국 시장별 거래시간을 확인하고 있습니다.</div>
+      </section>
+      <section class="trade-next-watch" id="tradeNextWatchSection">
+        <div class="trade-next-watch-head"><div><b>🌙 다음 거래일 관찰 종목</b><span>장이 닫히면 종가·추세·거래량을 기준으로 후보를 저장하고, 다음 장에 다시 검증합니다.</span></div><span id="tradeNextWatchSummary" class="trade-summary">종가 분석 대기</span></div>
+        <div class="trade-next-watch-markets">
+          <section class="trade-next-market"><div class="trade-next-market-head"><b>🇰🇷 한국 시장</b><span id="tradeNextWatchMetaKR">종가 자료 확인 전</span></div><div id="tradeNextWatchListKR" class="trade-watch-list"><div class="trade-empty">최신 종가 자료가 확인되면 다음 거래일 관찰 종목을 자동 편성합니다.</div></div></section>
+          <section class="trade-next-market"><div class="trade-next-market-head"><b>🇺🇸 미국 시장</b><span id="tradeNextWatchMetaUS">종가 자료 확인 전</span></div><div id="tradeNextWatchListUS" class="trade-watch-list"><div class="trade-empty">최신 종가 자료가 확인되면 다음 거래일 관찰 종목을 자동 편성합니다.</div></div></section>
+        </div>
+        <p class="trade-watch-disclaimer">종가 관찰목록은 매수 신호가 아닙니다. 종가 기준 가격은 실시간 호가가 아니며, 다음 거래일 시초가 갭·거래량·당일 호가·필수 위험검증을 다시 통과해야 매수 검토로 전환됩니다. 저장목록은 현재 브라우저에 보관됩니다.</p>
+      </section>
       <div class="trade-decision-columns">
         <section class="trade-decision-panel">
           <div class="trade-panel-head"><div><b>🟢 새로 매수할 종목</b><span>한국 개별주·ETF와 미국 종목을 분리합니다.</span></div><div id="tradeBuySummary" class="trade-summary">분석 대기</div></div>
