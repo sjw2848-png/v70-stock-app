@@ -135,7 +135,7 @@
   if(above20)reasons.push('종가 20일선 위');if(maStack)reasons.push('5일선 20일선 상회');
   if(r20>0)reasons.push(`20일 수익률 +${r20.toFixed(1)}%`);if(item.macd_bull)reasons.push('MACD 상승');if(rvol>=1.1)reasons.push(`종가 거래량 ${rvol.toFixed(1)}배`);
   let nextRule='시초 갭이 크면 추격하지 말고 첫 15분 가격·거래량과 20일선 지지를 재확인합니다.';
-  if(type==='추세 속 눌림')nextRule=' 20일선 위에서 지지되는지 확인하고, 전일 저가 이탈 시 관찰을 보류합니다.';
+  if(type==='추세 속 눌림')nextRule='20일선 위에서 지지되는지 확인하고, 전일 저가 이탈 시 관찰을 보류합니다.';
   else if(type==='거래량 돌파 관찰')nextRule='전일 고가·피봇 저항 돌파 후 거래량이 유지되는지 확인합니다.';
   else if(type==='추세 회복 관찰')nextRule='5일선 회복과 20일선 위 안착을 확인하기 전에는 진입하지 않습니다.';
   return{score,type,reason:reasons.join(' · ')||'종가 추세 관찰',nextRule};
@@ -145,7 +145,7 @@
   const priceDate=String(item.price_as_of||'').slice(0,10);
   if(!item.ok||item.hard_block||item.held_price_krw||!item.price_native||priceDate!==closeDate||Number(item.session_progress_pct||0)<99)return null;
   const quality=Number(item.data_quality?.score??item.data_quality_score??0);
-  if(quality>0&&quality<55)return null;
+  if(quality<55)return null;
   if(signal.score<48)return null;
   return{
    market:itemMarket(item),code:String(item.code||''),name:item.name||item.code,category:item.category||'KR',sector:item.sector||'',
@@ -217,7 +217,7 @@
    box.innerHTML=pack.items.map(x=>tradeWatchCard(x,session)).join('');
   }
   const summary=$('tradeNextWatchSummary');
-  if(summary){const all=['KR','US'].map(m=>store[m]?.items?.length||0);summary.textContent=`한국 ${all[0]}개 · 미국 ${all[1]}개 · 종가 기준`;}
+  if(summary){const all=['KR','US'].map(m=>store[m]?.items?.length||0);summary.textContent=(store.KR||store.US)?`한국 ${all[0]}개 · 미국 ${all[1]}개 · 종가 기준`:'확정 종가 자료 대기';}
  }
 
  function tradeSplitText(item,key){
