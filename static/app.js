@@ -262,7 +262,7 @@ function applyDecisionDesign(card,item){
 }
 function priceChartMarkup(data,item){
  const rows=(data.rows||[]).slice(-60);if(!rows.length)return '가격 자료 없음';
- const last=rows[rows.length-1],fx= item?.market==='US'&&Number(item.price_krw)>0&&Number(item.price_native)>0?Number(item.price_krw)/Number(item.price_native):1;
+ const last=rows[rows.length-1],fx= item?.market==='US'&&Number(item.price_krw)>0&&Number(item.price_native)>0?Number(item.price_krw)/Number(item.price_native):(item?.market==='US'?null:1);
  const native=(v)=>{const n=Number(v);return Number.isFinite(n)&&n>0&&fx>0?n/fx:null};
  const refs=[['진입 참고',native(item?.entry_krw??item?.pivot_pp_krw),'#15803d'],['목표 참고',native(item?.target1_krw),'#b91c1c'],['손절 참고',native(item?.stop1_krw),'#2563eb']];
  const tech=[['지지 후보',data.levels?.support?.price,'#0e7490'],['저항 후보',data.levels?.resistance?.price,'#a16207']];
