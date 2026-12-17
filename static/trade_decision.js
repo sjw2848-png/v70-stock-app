@@ -1,4 +1,4 @@
-/* V81.0.0 — actionable buy/sell decision center.
+/* V82.0.0 — actionable buy/sell and next-session watchlist.
  * This module only prepares human-readable order plans; it never submits broker orders.
  */
 (()=>{
