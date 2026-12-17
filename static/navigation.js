@@ -1,13 +1,13 @@
 (()=> {
  const groups={
  home:['workbenchSection','answerCard','finalActionSection','topPick','noBuyCard','homeSection','summaryRow'],
- leaders:['leaderSection','buyFocusSection','scalpFocusSection'],
+ leaders:['leaderSection','scalpFocusSection'],
  surge:['surgeRadarSection'],
  search:['liveSearchSection'],
  reports:['autoReportSection','promptCenterSection'],
  etf:['etfDiscoverySection','etfFocusSection'],
  portfolio:['portfolioCenter','accumulationSection'],
- results:['resultsSection','status','cards','budgetTopSection'],
+ results:['buyFocusSection','budgetTopSection','resultsSection','status','cards'],
  performance:['autoStrategySection','strategyDashboardSection','performanceSection','feedbackSection','qualitySection','sectorSection'],
  settings:['moneySection','settingsSection']
  };
