@@ -151,7 +151,7 @@
    market:itemMarket(item),code:String(item.code||''),name:item.name||item.code,category:item.category||'KR',sector:item.sector||'',
    closeDate,nextSessionDate:nextDate,closeNative:Number(item.price_native),closeKrw:Number(item.price_krw||0),
    currency:item.currency|| (itemMarket(item)==='US'?'USD':'KRW'),recent5:Number(item.recent5_pct||0),recent20:Number(item.recent20_pct||0),
-   recent60:Number(item.recent60_pct||0),ma5Krw:Number(item.ma5_krw||0),ma20Krw:Number(item.ma20_krw||0),
+   recent60:Number(item.recent60_pct||0),currentDayPct:Number(item.current_day_pct||0),ma5Krw:Number(item.ma5_krw||0),ma20Krw:Number(item.ma20_krw||0),
    rsi:Number(item.rsi??0),rvol:Number(item.rvol_raw??item.rvol??0),atr:Number(item.atr_pct||0),
    macdBull:!!item.macd_bull,aboveMa20:!!item.above_ma20,score:signal.score,type:signal.type,reason:signal.reason,nextRule:signal.nextRule,
    pivotS1Krw:Number(item.pivot_s1_krw||0),pivotR1Krw:Number(item.pivot_r1_krw||0),
@@ -175,13 +175,13 @@
   return `<article class="trade-watch-card">
    <div class="trade-watch-card-head"><div><b>${escapeText(watch.name)}</b><small>${escapeText(watch.code)} · ${market==='US'?'미국':'한국'} ${watch.category==='ETF'?'ETF':'개별주'} · ${escapeText(watch.sector||'섹터 미확인')}</small></div><span class="trade-watch-type">${escapeText(watch.type)} · ${watch.score}점</span></div>
    <div class="trade-watch-kpis">
-    <span>전일 종가<b>${escapeText(price)}</b></span><span>5일 / 20일<b>${pct(watch.recent5)} / ${pct(watch.recent20)}</b></span><span>RSI / 거래량<b>${watch.rsi?watch.rsi.toFixed(0):'-'} / ${watch.rvol.toFixed(1)}배</b></span>
+    <span>전일 종가<b>${escapeText(price)}</b></span><span>당일 등락<b>${pct(watch.currentDayPct)}</b></span><span>5일 / 20일 / 60일<b>${pct(watch.recent5)} / ${pct(watch.recent20)} / ${pct(watch.recent60)}</b></span><span>RSI / 거래량<b>${watch.rsi?watch.rsi.toFixed(0):'-'} / ${watch.rvol.toFixed(1)}배</b></span><span>RSI / 거래량<b>${watch.rsi?watch.rsi.toFixed(0):'-'} / ${watch.rvol.toFixed(1)}배</b></span>
     <span>MA5 / MA20<b>${escapeText(ma5)} / ${escapeText(ma20)}</b></span><span>피봇 지지 S1<b>${escapeText(s1)}</b></span><span>피봇 저항 R1<b>${escapeText(r1)}</b></span>
    </div>
    <div class="trade-watch-levels">종가 기준일 ${escapeText(tradeDateLabel(watch.closeDate))} · 다음 거래일 ${escapeText(tradeDateLabel(watch.nextSessionDate))} · MACD ${watch.macdBull?'상승':'미확인/약세'} · ATR ${watch.atr.toFixed(1)}%</div>
    <div class="trade-watch-reason">관찰 근거: ${escapeText(watch.reason)}</div><div class="trade-watch-next-rule">다음 장 확인: ${escapeText(watch.nextRule)}</div>
    <div class="trade-watch-live ${liveReady?'good':''}">${escapeText(liveText)}</div>
-   <div class="trade-watch-card-actions"><small>종가 자료 · 실시간 체결 미검증</small><button type="button" class="ghost small" data-watch-analyze="${escapeText(market)}" data-watch-code="${escapeText(watch.code)}">다음 장 개별 재분석</button></div>
+   <div class="trade-watch-card-actions"><small>종가 자료 · 실시간 체결 미검증</small><button type="button" class="ghost small" data-watch-analyze="${escapeText(market)}" data-watch-code="${escapeText(watch.code)}">다음 장 전체 최신분석</button></div>
   </article>`;
  }
  function tradeUpdateAfterCloseWatchlist(){
@@ -413,13 +413,8 @@
    if(copySell){const row=findHolding(copySell.dataset.copySell),percent=Number(copySell.dataset.sellCopyPct),metrics=row?holdingRiskMetrics(row,NaN):null;if(row&&metrics&&percent>0)copyTradeText(tradeSellNote(row,metrics,percent));else{const s=$('tradeDecisionStatus');if(s)s.textContent='매도안 복사 전 최신 보유종목 분석이 필요합니다.'}return}
    const watchAnalyze=target.closest?.('[data-watch-analyze]');
    if(watchAnalyze){
-    const market=watchAnalyze.dataset.watchAnalyze,code=watchAnalyze.dataset.watchCode;
-    if($('liveSearchInput'))$('liveSearchInput').value=code||'';
-    if($('liveSearchMarket'))$('liveSearchMarket').value=market||'KR';
-    if($('liveSearchAvgPrice'))$('liveSearchAvgPrice').value='';
-    if($('liveSearchHeldQty'))$('liveSearchHeldQty').value='';
-    window.StockScreens?.openSection('liveSearchSection');
-    if(typeof window.liveSearch==='function')window.liveSearch();
+    const status=$('tradeDecisionStatus');if(status)status.textContent='관찰 종목을 포함한 한국·미국 시장 전체 최신분석을 시작합니다. 완료 후 실시간 호가·주도주·위험검증을 다시 확인하세요.';
+    $('tradeRefreshMarketBtn')?.click();
     return;
    }
    const refreshOne=target.closest?.('[data-trade-refresh-holding]');
