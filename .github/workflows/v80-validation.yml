@@ -18,7 +18,7 @@ jobs:
           node-version: '22'
       - run: python -m pip install -r requirements.txt pytest
       - run: python -m compileall -q .
-      - run: node --check static/app.js && node --check static/market_leader.js && node --check static/workbench.js
+      - run: node --check static/app.js && node --check static/trade_decision.js && node --check static/market_leader.js && node --check static/workbench.js
       - run: PYTHONPATH=. pytest -q tests
       - run: node tests/v80_leader_decision.cjs
 
