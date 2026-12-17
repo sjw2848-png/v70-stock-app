@@ -658,6 +658,19 @@ def api_leader_replay():
     return jsonify({'ok':True,'matched':data['input_sha256']==row['input_sha256'] and data['score']==row['score'] and data['gates']==row['gates'],
                     'input_sha256':data['input_sha256'],'score':data['score'],'version':APP_VERSION})
 
+@app.get('/api/leader-audit/<market>/<code>')
+def api_leader_audit(market, code):
+    if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
+    market = str(market or '').upper()
+    code = str(code or '').upper().strip()
+    if market not in {'KR','US'} or not re.fullmatch(r'[A-Z0-9.-]{1,12}', code):
+        return jsonify({'ok':False,'error':'시장 또는 종목코드가 올바르지 않습니다.'}),400
+    with _cache_lock:row=_last_leader.get(f'{market}:{code}')
+    if not row or not isinstance(row.get('audit_input'),dict):
+        return jsonify({'ok':False,'error':'먼저 해당 종목의 주도주 분석을 실행하세요.'}),404
+    return jsonify({'ok':True,'audit_input':row['audit_input'],
+                    'input_sha256':row.get('input_sha256'),'version':APP_VERSION})
+
 
 def _workbench_browser():
     token=request.cookies.get('v78_workbench','')
@@ -726,6 +739,21 @@ def api_workbench_start():
     except BusyError as e:return jsonify({'ok':False,'error':str(e)}),429
 
 
+def _workbench_client_payload(value):
+    """Keep report evidence in the browser, but send large OHLCV audit bars only on demand."""
+    if isinstance(value, dict):
+        output = {}
+        for key, item in value.items():
+            if key == 'audit_input' and isinstance(item, dict):
+                output[key] = {k: _workbench_client_payload(v) for k, v in item.items() if k != 'bars'}
+            else:
+                output[key] = _workbench_client_payload(item)
+        return output
+    if isinstance(value, list):
+        return [_workbench_client_payload(item) for item in value]
+    return value
+
+
 @app.get('/api/workbench/status/<job_id>')
 def api_workbench_status(job_id):
     if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
@@ -735,13 +763,20 @@ def api_workbench_status(job_id):
         with _cache_lock:
             for row in status['result'].get('leaders',{}).get('items',[]):
                 _last_leader[f"{row['market']}:{row['code']}"]=row
+        status = {**status, 'result': _workbench_client_payload(status['result'])}
     return jsonify({'ok':True,**status,'sessions':_market_sessions(),'version':APP_VERSION})
 
 
 @app.get('/api/workbench/latest')
 def api_workbench_latest():
     if not _authorized():return jsonify({'ok':False,'error':'PIN_REQUIRED'}),401
-    return jsonify({'ok':True,'result':_workbench.latest(_workbench_owner()),'restored':True,
+    result = _workbench.latest(_workbench_owner())
+    if result:
+        with _cache_lock:
+            for row in result.get('leaders',{}).get('items',[]):
+                _last_leader[f"{row['market']}:{row['code']}"]=row
+        result = _workbench_client_payload(result)
+    return jsonify({'ok':True,'result':result,'restored':True,
                     'sessions':_market_sessions(),'version':APP_VERSION})
 
 
