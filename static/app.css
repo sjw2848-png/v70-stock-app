@@ -268,3 +268,10 @@ main.shell>#portfolioCenter{order:23}
  .budget-market-panel .budget-mobile{display:grid;grid-template-columns:1fr;gap:8px}
  .budget-mini,.budget-mini>div,.budget-mini-grid span{min-width:0;overflow-wrap:anywhere}
 }
+
+/* V80.7.0 responsive refinement for wide recommendation tables and long labels */
+.stock-card{overflow:visible}
+.budget-market-panel .budget-table td{word-break:break-word}
+.budget-market-panel .budget-table td:nth-child(2){min-width:140px}
+@media(max-width:1800px){.budget-market-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.budget-market-head{align-items:flex-start}.budget-market-head h3{font-size:14px}.budget-market-head span{max-width:45%;overflow-wrap:anywhere}}
