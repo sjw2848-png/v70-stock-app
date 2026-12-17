@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#07101e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="V80.7.0 주식판" />
-  <title>V80.7.0 자동 종목리포트 통합판</title>
+  <meta name="apple-mobile-web-app-title" content="V81.0.0 매수·매도 판단" />
+  <title>V81.0.0 매수·매도 실행판</title>
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
@@ -18,14 +18,14 @@
 .screen-nav button{flex:1 0 auto;padding:9px 12px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#e2e8f0;font-size:14px}
 .screen-nav button.selected{background:#2563eb;color:white;border-color:#60a5fa}
 @media(min-width:1100px){.screen-nav{position:fixed;top:110px;left:12px;width:164px;flex-direction:column;max-height:calc(100vh - 130px);overflow:auto}.shell{margin-left:190px!important;width:calc(100% - 205px)!important;max-width:none!important}}
-@media(max-width:700px){.screen-nav{position:fixed;top:auto;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));}.screen-nav button{min-width:0;padding:9px 2px;font-size:11px}.shell{padding-bottom:125px!important}.page-jump{bottom:125px!important}}
+@media(max-width:700px){.screen-nav{position:fixed;top:auto;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));}.screen-nav button{min-width:0;padding:9px 2px;font-size:11px}.shell{padding-bottom:155px!important}.page-jump{bottom:155px!important}}
 .bottom-nav{display:none!important}
 </style></head>
 <body>
   <header class="topbar">
     <div class="brand-wrap">
-      <div class="eyebrow">V80.7.0 · 시장별 매수후보·급등주·관심주 자동리포트 통합판</div>
-      <h1>오늘 사도 돼?</h1>
+      <div class="eyebrow">V81.0.0 · 매수·매도 판단과 수동주문 계획</div>
+      <h1>오늘 매수·매도 판단</h1>
       <p id="connectionText">열자마자 YES · WAIT · NO만 먼저 확인</p>
     </div>
     <div class="header-actions">
@@ -59,6 +59,27 @@
         <div class="final-action-placeholder">분석 후 한국 개별주·한국 ETF·미국 종목·진입임박 1순위를 표시합니다.</div>
       </div>
       <div id="finalActionRisk" class="final-action-risk">수량은 종목당 예산과 1회 허용손실 중 더 보수적인 기준으로 자동 제한합니다.</div>
+    </section>
+
+    <section class="trade-decision card" id="tradeDecisionSection">
+      <div class="section-title-row">
+        <div><b>🧭 실전 매수·매도 판단</b><span>매수 후보의 진입가·수량·목표·손절과 보유 종목의 매도·유지 판단을 한 화면에서 확인합니다.</span></div>
+        <div class="trade-refresh-actions"><button id="tradeRefreshMarketBtn" class="ghost small" type="button">시장 최신분석</button><button id="tradeRefreshHoldingsBtn" class="ghost small" type="button">보유 최신분석</button></div>
+      </div>
+      <div id="tradeDecisionMeta" class="trade-decision-meta">최신 분석과 실시간 시세 검증을 기다리는 중입니다.</div>
+      <div class="trade-decision-columns">
+        <section class="trade-decision-panel">
+          <div class="trade-panel-head"><div><b>🟢 새로 매수할 종목</b><span>한국 개별주·ETF와 미국 종목을 분리합니다.</span></div><div id="tradeBuySummary" class="trade-summary">분석 대기</div></div>
+          <div class="trade-market-block"><h3>🇰🇷 한국 시장</h3><div id="tradeBuyListKR" class="trade-card-list"><div class="trade-empty">최신 분석 후 국내 매수 후보가 표시됩니다.</div></div></div>
+          <div class="trade-market-block"><h3>🇺🇸 미국 시장</h3><div id="tradeBuyListUS" class="trade-card-list"><div class="trade-empty">최신 분석 후 미국 매수 후보가 표시됩니다.</div></div></div>
+        </section>
+        <section class="trade-decision-panel">
+          <div class="trade-panel-head"><div><b>🔴 내 보유 종목 매도·유지 판단</b><span>등록한 평단·수량과 검증된 실시간 호가를 사용합니다.</span></div><div id="tradeSellSummary" class="trade-summary">계정 연결 대기</div></div>
+          <div id="tradeSellList" class="trade-card-list"><div class="trade-empty">개인 계정을 연결하고 보유 종목을 등록하세요.</div></div>
+        </section>
+      </div>
+      <div id="tradeDecisionStatus" class="trade-decision-status">주문 실행 기능은 포함하지 않습니다. 주문 참고 내용을 확인한 뒤 증권사에서 직접 주문하세요.</div>
+      <p class="quality-note">매수 즉시검토는 정규장·주도주 검증·일봉·실시간 호가·가격 일치·3분 이내 시각을 모두 통과해야 표시합니다. 매도 비율은 수량·금액 계산용 시나리오이며 자동 주문이 아닙니다. 모델 점수와 예상 손익은 미래 수익을 보장하지 않습니다.</p>
     </section>
 
     <section class="quick-money card" id="moneySection">
@@ -448,6 +469,7 @@
   </div>
   <script>window.V709_CONFIG = { workflow: true, pinRequired: {{ 'true' if pin_required else 'false' }}, version: {{ version|tojson }} };</script>
   <script src="/static/app.js?v={{ version }}"></script>
+  <script src="/static/trade_decision.js?v={{ version }}"></script>
   <script src="/static/market_leader.js?v={{ version }}"></script>
   <script src="/static/workbench.js?v={{ version }}"></script>
 <script src="/static/navigation.js?v={{ version }}"></script></body>
