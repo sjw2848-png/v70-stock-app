@@ -149,7 +149,7 @@
  function tradeBuildWatchItem(item,closeDate,nextDate){
   const signal=tradeWatchScore(item);if(!signal)return null;
   const priceDate=String(item.price_as_of||'').slice(0,10);
-  if(!item.ok||item.hard_block||item.held_price_krw||!item.price_native||priceDate!==closeDate||Number(item.session_progress_pct||0)<99)return null;
+  if(!item.ok||item.hard_block||item.held_price_krw||!item.price_native||priceDate!==closeDate||item.price_basis!=='last_completed_or_current_daily_bar'||Number(item.session_progress_pct||0)<99)return null;
   const quality=Number(item.data_quality?.score??item.data_quality_score??0);
   if(quality<55)return null;
   if(signal.score<48)return null;
@@ -242,7 +242,8 @@
   const invested=Number(item.invested_krw||qty*Number(item.entry_krw||0));
   const risk=Number(item.planned_risk_krw||item.expected_loss_krw||0);
   const quoteText=ready&&quote>0?tradeQuoteLabel(item,quote):tradePriceLabel(item,item.price_krw);
-  const quoteLabel=ready?'검증 호가':session.open?'분석 기준가':'최근 확정 일봉 종가';
+  const quoteLabel=ready?'검증 호가':session.state==='post_wait'?'마감 확정 대기 · 분석 기준가':session.open?'분석 기준가':'최근 확정 일봉 종가';
+  const liveStamp=session.open&&tradeQuoteFresh(item),stampText=liveStamp?dateLabel(tradeStamp(item)):String(item.price_as_of||'').slice(0,10)||'미확인',stampLabel=liveStamp?'실시간 호가 시각':'일봉 기준일';
   const buyPlan=tradeSplitText(item,'buy_tranches'),sellPlan=tradeSplitText(item,'sell_tranches');
   const reason=ready?'정규장·실시간 호가·가격 일치·일봉 기준을 모두 확인했습니다.':tradeBuyWaitReason(item);
   return `<article class="trade-card trade-buy-card">
@@ -261,7 +262,7 @@
    <div class="trade-advice ${ready?'trade-advice-good':'trade-advice-warn'}"><b>${ready?'실행 판단':'대기 사유'}</b> · ${escapeText(reason)}</div>
    <div class="trade-split-lines"><div><b>분할매수</b><span>${escapeText(buyPlan)}</span></div><div><b>분할매도</b><span>${escapeText(sellPlan)}</span></div><div><b>진입시간</b><span>${escapeText(item.buy_time||'정규장 조건 확인')} · ${escapeText(item.time_zone_note||'')}</span></div></div>
    <div class="trade-card-actions"><button type="button" class="primary small" data-copy-buy="${key}" ${ready?'':'disabled'}>${ready?'매수 주문안 복사':'검증 완료 후 복사 가능'}</button><a href="${escapeText(chartLink(item))}" target="_blank" rel="noopener">시세·차트 확인 ↗</a></div>
-   <small class="trade-stamp">시세 기준: ${escapeText(tradeStamp(item)?dateLabel(tradeStamp(item)):'시각 미확인')} · ${escapeText(sessionForItem(item).label||'')}</small>
+   <small class="trade-stamp">${stampLabel}: ${escapeText(stampText)} · ${escapeText(session.label||'')}</small>
   </article>`;
  }
  function tradeBuyNote(item){
