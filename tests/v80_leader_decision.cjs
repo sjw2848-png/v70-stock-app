@@ -45,3 +45,16 @@ assert.equal(atr.target2,113);
 for(const pct of [null,0,-1,Infinity,100])assert.equal(context.leaderAtrScenario({...atrRow,metrics:{...atrRow.metrics,atr_pct:pct}}),null);
 assert.equal(context.leaderAtrScenario(row),null);
 console.log('ATR scenario assertions passed');
+
+const app=fs.readFileSync('static/app.js','utf8');
+context.sessionForItem=()=>({open,calendar_covered:true});
+vm.runInContext(app.slice(app.indexOf('function reportVerdict('),app.indexOf('function reportProsCons(')),context);
+for(const state of ['review','breakout_wait','pullback','watch','excluded','unverified']){
+ const leader={...row,state};
+ const d=decide(leader),v=context.reportVerdict({leader},99);
+ assert.equal(v.rank,d.rank);assert.equal(v.color,d.color);assert.equal(v.label,d.label);
+}
+assert.equal(context.reportVerdict({},99).rank,7);
+open=false;
+assert.equal(context.reportVerdict({leader:row},99).rank,7);
+console.log('Shared report decision palette assertions passed');
