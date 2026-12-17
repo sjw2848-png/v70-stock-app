@@ -15,7 +15,7 @@ def fixture(market='KR'):
     c=np.linspace(50,100,300)*scale;c[-1]=102.5*scale
     frame=pd.DataFrame({'Open':c*.998,'High':c*1.01,'Low':c*.99,'Close':c,'Volume':2e6},index=ix)
     frame.loc[ix[-1],'Volume']=4e6
-    evidence={'adjustment_verified':True,'quote_time':now.isoformat(),'quote_session':'regular',
+    evidence={'adjustment_verified':True,'quote_time':now.isoformat(),'quote_session':'regular','quote_price':float(c[-1]),
        'matched_volume':{'verified':True,'source':'test same-time fixture','as_of':now.isoformat(),'session':'regular','sample_days':20,'current':4e6,'historical_mean':2e6},
        'spread_pct':.1,'earnings_at':(now+timedelta(days=15)).isoformat(),
        'fundamentals':{'basis':'quarterly_yoy','verified':True,'same_quarter_verified':True,'period_end':'2026-06-30','source':'test quarterly fixture','published_at':'2026-08-01','revenue_yoy':.3,'operating_income_yoy':.4,'eps_yoy':.4,'previous_eps_yoy':.3},
@@ -33,7 +33,7 @@ def test_complete_and_replay(market):
     assert z['gates']==r['gates'] and z['score']==r['score']
 
 @pytest.mark.parametrize('market',['KR','US'])
-@pytest.mark.parametrize('missing',['risk','fundamentals','quote_time','matched_volume','spread_pct','earnings_at'])
+@pytest.mark.parametrize('missing',['risk','fundamentals','quote_time','quote_price','matched_volume','spread_pct','earnings_at'])
 def test_missing_cannot_buy(market,missing):
     now,df,e,c=fixture(market);e.pop(missing);r=evaluate('T',market,df,e,c,now)
     assert r['state']!='review'
@@ -202,3 +202,17 @@ def test_secondary_provider_quarterly_data_cannot_pass():
     r=evaluate('T','US',df,e,c,now)
     assert next(x for x in r['gates'] if x['key']=='fundamentals')['status']=='UNKNOWN'
     assert r['components']['F']['points'] is None
+
+
+@pytest.mark.parametrize('market',['KR','US'])
+@pytest.mark.parametrize('factor,price_status,alignment_status',[(0,'FAIL','UNKNOWN'),(-1,'FAIL','UNKNOWN'),(1.004,'PASS','PASS'),(1.006,'PASS','FAIL'),(None,'UNKNOWN','UNKNOWN')])
+def test_quote_quality(market,factor,price_status,alignment_status):
+    now,df,e,c=fixture(market)
+    e['quote_price']=None if factor is None else float(df.Close.iloc[-1])*factor
+    r=evaluate('T',market,df,e,c,now)
+    gates={g['key']:g['status'] for g in r['gates']}
+    assert gates['quote_price']==price_status
+    assert gates['quote_alignment']==alignment_status
+    assert r['metrics']['quote_age_seconds']==0
+    assert r['metrics']['quote_time']==now.isoformat()
+    assert (r['state']=='review')==(alignment_status=='PASS')

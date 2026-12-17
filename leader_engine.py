@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from market_calendar import market_session, KST, ET
 
-MODEL_VERSION = 'leader-1.1.0'
+MODEL_VERSION = 'leader-1.2.0'
 PROFILES = {
     'KR': {'name': 'K-LEADER 100', 'currency': 'KRW', 'min_turnover': 1e9,
            'min_price': 1000, 'chase_pct': 25, 'heat_steps': [(8, 3), (12, 8), (20, 15)],
@@ -156,7 +156,7 @@ def evaluate(code, market, df, evidence=None, context=None, now=None):
         gate('liquidity', price >= p['min_price'] and turnover >= p['min_turnover'],
              f"{p['currency']} 기준 최소 가격 {p['min_price']:g}·가격×거래량 {p['min_turnover']:g} (근사 거래대금)")
         expected = ctx.get('expected_session_date')
-        gate('fresh_daily', None if not expected else str(last_day) >= expected,
+        gate('fresh_daily', None if not expected else expected <= str(last_day) <= str(now.astimezone(tz).date()),
              f'일봉 {last_day} / 요구 세션 {expected or "미확인"}')
         gate('adjustment', True if e.get('adjustment_verified') is True else None, '수정주가 일관성 확인 필요')
         qt = timestamp(e.get('quote_time'))
@@ -164,8 +164,14 @@ def evaluate(code, market, df, evidence=None, context=None, now=None):
                     0 <= (pd.Timestamp(now)-qt).total_seconds() <= 180)
         gate('live_quote', quote_ok if qt is not None else None, '정규장 시세 timestamp 3분 이내 필요')
         qp=finite(e.get('quote_price'))
-        if qp is not None:
-            gate('quote_alignment', abs(qp/price-1)<=.005, '시세와 분석 일봉 가격 차이 ≤0.5% 확인')
+        gate('quote_price', None if qp is None else qp > 0, '원본 시세 양수 확인')
+        gap = abs(qp/price-1)*100 if qp is not None and qp > 0 else None
+        gate('quote_alignment', None if gap is None else gap <= .5, '시세와 분석 일봉 가격 차이 ≤0.5% 확인')
+        metrics.update(quote_price=qp if qp is not None and qp > 0 else None,
+                       quote_time=qt.isoformat() if qt is not None else None,
+                       quote_age_seconds=(pd.Timestamp(now)-qt).total_seconds() if qt is not None else None,
+                       quote_gap_pct=gap, quote_session=e.get('quote_session'),
+                       expected_session_date=expected)
         metrics.update(price=price, ma50=ma50, ma150=ma150, ma200=ma200, ma200_20d_ago=ma200_old,
                        high52=high52, low52=low52, pivot=pivot, distance_pct=distance,
                        rvol=rvol, rvol_daily_raw=raw_rvol, rvol_kind='same_time' if intraday else 'completed_daily',
@@ -173,7 +179,7 @@ def evaluate(code, market, df, evidence=None, context=None, now=None):
                        turnover_native_approx=turnover, last_bar_date=str(last_day))
     else:
         penalty = 0
-        for key in ['trend','entry','volume','heat','liquidity','fresh_daily','adjustment','live_quote']:
+        for key in ['trend','entry','volume','heat','liquidity','fresh_daily','adjustment','live_quote','quote_price','quote_alignment']:
             gate(key,None,'일별 가격 데이터 부족')
         for key in ['T','B','V']: component(key,None,'가격 이력 부족')
     rs = finite(ctx.get('rs_percentile'))
