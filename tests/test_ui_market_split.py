@@ -8,10 +8,10 @@ def read(path):
 
 
 def test_ui_version_and_pwa_cache_are_bumped():
-    assert "APP_VERSION = 'V81.0.0'" in read("app.py")
-    assert "V81.0.0" in read("templates/index.html")
-    assert "V81.0.0" in read("static/manifest.json")
-    assert "v81.0.0-shell" in read("static/sw.js")
+    assert "APP_VERSION = 'V82.0.0'" in read("app.py")
+    assert "V82.0.0" in read("templates/index.html")
+    assert "V82.0.0" in read("static/manifest.json")
+    assert "v82.0.0-shell" in read("static/sw.js")
 
 
 
@@ -27,6 +27,24 @@ def test_trade_decision_center_is_actionable_but_manual():
     assert "holdingReview(row)" in js
     assert "navigator.clipboard" in js
     assert "trade:['tradeDecisionSection']" in nav
+
+
+def test_next_session_watchlist_uses_confirmed_close_and_revalidates():
+    html = read("templates/index.html")
+    js = read("static/trade_decision.js")
+    app = read("static/app.js")
+    assert 'aria-label="실제 사용 순서"' in html
+    assert all(f'id="{name}"' in html for name in (
+        "tradeModePill", "tradeSessionGuide", "tradeNextWatchSection",
+        "tradeNextWatchListKR", "tradeNextWatchListUS",
+    ))
+    assert "session_progress_pct" in js and "price_as_of" in js
+    assert "tradeLatestCloseDate" in js and "tradeNextTradingDate" in js
+    assert "v82_next_session_watch_v1" in js
+    assert "당일 실시간 검증 통과" in js
+    assert "다음 거래일" in app and "정규장 외 시간" in app
+    assert "실시간 체결 미검증" in html
+
 
 def test_recommendations_are_separated_by_market():
     html = read("templates/index.html")
@@ -52,10 +70,11 @@ def test_light_panels_and_overflow_regressions_are_fixed():
     assert "background:#f1f5f9" not in js
     assert 'class="price-chart-panel"' in js
 
-def test_navigation_script_syntax_when_node_is_available():
+def test_javascript_syntax_when_node_is_available():
     import shutil
     import subprocess
 
     node = shutil.which("node")
     if node:
-        subprocess.run([node, "--check", str(ROOT / "static/navigation.js")], check=True)
+        for path in ("static/app.js", "static/trade_decision.js", "static/navigation.js"):
+            subprocess.run([node, "--check", str(ROOT / path)], check=True)
