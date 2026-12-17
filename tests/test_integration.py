@@ -67,6 +67,7 @@ def test_evidence_cannot_be_injected_via_browser(client,monkeypatch):
 
 def test_shell_revalidates_api_nostore(client):
     assert 'no-cache' in client.get('/static/market_leader.js').headers['Cache-Control']
+    assert 'no-cache' in client.get('/static/trade_decision.js').headers['Cache-Control']
     assert client.get('/health').status_code==200
     assert client.post('/api/leader-replay',json={}).headers['Cache-Control']=='no-store'
 
