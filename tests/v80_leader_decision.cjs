@@ -88,7 +88,7 @@ assert.equal(context.leaderScenarioChart(null,'US'),'');
 assert.equal(context.leaderScenarioChart({...atr,stop:atr.entry},'US'),'');
 console.log('Scenario diagram color and invalid data checks passed');
 
-vm.runInContext(app.slice(app.indexOf('function holdingReview('),app.indexOf('function holdingReviewMarkup(')),context);
+vm.runInContext(app.slice(app.indexOf('function holdingReview('),app.indexOf('function holdingRiskMetrics(')),context);
 open=true;
 const now=Date.now(),stamp=new Date(now).toISOString();
 const holding={type:'held',qty:10,avg:95,last:{at:stamp,item:{ok:true,price_krw:100,price_native:100,stop1_krw:90,target1_krw:110,leader:{...row,evaluated_at:stamp,metrics:{...row.metrics,quote_time:stamp,quote_price:100}}}}};
@@ -101,3 +101,14 @@ assert.equal(hr(holding,now+180001).rank,7);
 assert.equal(hr({...holding,qty:0},now).rank,7);
 open=false;assert.equal(hr(holding,now).rank,7);
 console.log('Holding review verification and risk priority passed');
+
+open=true;
+vm.runInContext(app.slice(app.indexOf('function holdingRiskMetrics('),app.indexOf('function holdingReviewMarkup(')),context);
+const hm=context.holdingRiskMetrics(holding,2000,now);
+assert.equal(hm.value,1000);assert.equal(hm.risk,100);assert.equal(hm.weight,50);
+assert.equal(context.holdingRiskMetrics(holding,2000,now+180001),null);
+assert.equal(context.holdingRiskMetrics(holding,500,now).weight,null);
+assert.equal(context.holdingSaleScenario(7,50),3);
+assert.equal(context.holdingSaleScenario(7,100),7);
+assert.equal(context.holdingSaleScenario(7,101),null);
+console.log('Holding exposure and hypothetical sale quantities passed');
