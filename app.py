@@ -591,6 +591,29 @@ def _chart_payload(frame, adjusted, market, now):
     return rows[-120:]
 
 
+def _chart_levels(rows):
+    """Nearest five-bar swing levels from the latest 60 daily bars; never a trade signal."""
+    window=rows[-60:]
+    if len(window)<5:
+        return {'support':None,'resistance':None,'method':'5-bar swing · latest 60 daily bars','reason':'insufficient_history'}
+    lows=[];highs=[]
+    for i in range(2,len(window)-2):
+        cur=window[i]
+        if cur['low']<=min(x['low'] for x in window[i-2:i]) and cur['low']<min(x['low'] for x in window[i+1:i+3]):
+            lows.append({'price':cur['low'],'date':cur['date']})
+        if cur['high']>=max(x['high'] for x in window[i-2:i]) and cur['high']>max(x['high'] for x in window[i+1:i+3]):
+            highs.append({'price':cur['high'],'date':cur['date']})
+    last=window[-1]['close']
+    below=[x for x in lows if x['price']<last]
+    above=[x for x in highs if x['price']>last]
+    support=max(below,key=lambda x:x['price']) if below else None
+    resistance=min(above,key=lambda x:x['price']) if above else None
+    for level,points in ((support,lows),(resistance,highs)):
+        if level:
+            level['touches']=sum(abs(x['price']/level['price']-1)<=.01 for x in points)
+    return {'support':support,'resistance':resistance,'method':'5-bar swing · latest 60 daily bars','reason':None}
+
+
 @app.post('/api/price-chart')
 def api_price_chart():
     if not _authorized():return jsonify(ok=False,error='PIN_REQUIRED'),401
@@ -602,9 +625,9 @@ def api_price_chart():
     try:
         frame,adjusted=leader_service.native_bars(code,market)
         now=datetime.now(timezone.utc)
-        rows=_chart_payload(frame,adjusted,market,now)
+        rows=_chart_payload(frame,adjusted,market,now)\n        levels=_chart_levels(rows)
         if not rows:return jsonify(ok=False,error='가격 자료 없음'),503
-        return jsonify(ok=True,code=code,market=market,currency='USD' if market=='US' else 'KRW',adjusted=bool(adjusted),interval='1d',rows=rows,generated_at=now.isoformat(),expected_session=leader_service.expected_session(market,now),source='existing price provider/cache',realtime_verified=False)
+        return jsonify(ok=True,code=code,market=market,currency='USD' if market=='US' else 'KRW',adjusted=bool(adjusted),interval='1d',rows=rows,levels=levels,generated_at=now.isoformat(),expected_session=leader_service.expected_session(market,now),source='existing price provider/cache',realtime_verified=False)
     except Exception:
         return jsonify(ok=False,error='가격 자료 수신 실패'),502
 
