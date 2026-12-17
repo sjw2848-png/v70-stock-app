@@ -9,7 +9,7 @@ function leaderDecision(r){
  const stage=(rank,label,color,blocked=false)=>({rank,label,color,blocked});
  const hold=reason=>stage(7,'분석 보류 · '+reason,'#64748b',true);
  if(!Number.isFinite(p)||!Number.isFinite(q)||p<=0||q<=0||!v.last_bar_date||!(r.coverage_points>0))return hold('가격 근거 부족');
- if(r.state==='excluded')return stage(6,'추격 금지 · 제외 조건 발생','#2563eb');
+ if(r.state==='excluded')return stage(6,'추격 금지 · 제외 조건 발생','#93c5fd');
  if(!marketSession(r.market).open)return hold('장 마감 · 다음 장 재검증');
  const age=Date.now()-Date.parse(r.evaluated_at);
  if(!Number.isFinite(age)||age>180000||age<0)return hold('분석 갱신 필요');
@@ -18,11 +18,11 @@ function leaderDecision(r){
  if(!quality.every(k=>gates.some(g=>g.key===k&&g.status==='PASS')))return hold('가격 데이터 검증 필요');
  if(r.state==='review'){
   if(!gates.length||gates.some(g=>g.status!=='PASS'))return hold('필수 조건 재검증');
-  return Number(r.score)>=90?stage(1,'우선 매수 검토 · 주문 전 시세 확인','#b91c1c'):stage(2,'조건부 매수 검토 · 주문 전 시세 확인','#c2410c');
+  return Number(r.score)>=90?stage(1,'우선 매수 검토 · 주문 전 시세 확인','#fb7185'):stage(2,'조건부 매수 검토 · 주문 전 시세 확인','#c2410c');
  }
- if(r.state==='breakout_wait')return stage(3,'돌파 대기 · 기준점 관찰','#a16207');
+ if(r.state==='breakout_wait')return stage(3,'돌파 대기 · 기준점 관찰','#fbbf24');
  if(r.state==='pullback')return stage(4,'눌림 대기 · 가격 조정 관찰','#15803d');
- if(r.state==='watch')return stage(5,'관심 종목 · 추가 조건 확인','#0e7490');
+ if(r.state==='watch')return stage(5,'관심 종목 · 추가 조건 확인','#67e8f9');
  return hold('필수 검증 미완료');
 }
 function leaderRiskScenario(r, riskPct=3){
@@ -42,13 +42,13 @@ function leaderQualityMarkup(r){
  const v=r.metrics||{}, gates=Array.isArray(r.gates)?r.gates:[], keys=['bars','fresh_daily','live_quote','quote_price','quote_alignment'];
  const status=k=>gates.find(g=>g.key===k)?.status||'UNKNOWN';
  const failed=keys.some(k=>status(k)==='FAIL'), passed=keys.every(k=>status(k)==='PASS');
- const color=failed?'#b91c1c':passed?'#166534':'#a16207';
+ const color=failed?'#fb7185':passed?'#34d399':'#fbbf24';
  const number=(x,suffix)=>x==null||!Number.isFinite(Number(x))?'미확인':Number(x).toFixed(2)+suffix;
  return `<div style="border-left:4px solid ${color};padding:10px;background:#14243a;color:#e7effa;border-radius:8px"><strong style="color:${color}">가격 데이터 검증 · ${failed?'불일치/실패':passed?'분석 당시 조건 통과':'미확인'}</strong><div class="leader-kpis"><span>원본 시세<b>${v.quote_price==null?'미확인':leaderPrice(v.quote_price,r.market)}</b></span><span>가격 차이<b>${number(v.quote_gap_pct,'%')}</b></span><span>분석 당시 시세 지연<b>${number(v.quote_age_seconds,'초')}</b></span><span>원본 시세 시간 (UTC)<b>${escapeText(v.quote_time||'미확인')}</b></span><span>요구 일봉 날짜<b>${escapeText(v.expected_session_date||'미확인')}</b></span></div><small>분석 시점의 검증 결과이며 현재 실시간 시세를 보장하지 않습니다.</small></div>`;
 }
 function leaderScenarioChart(plan,market){
  if(!plan||![plan.stop,plan.entry,plan.target1,plan.target2].every(Number.isFinite)||!(plan.stop<plan.entry&&plan.entry<plan.target1&&plan.target1<plan.target2))return '';
- const levels=[['손절',plan.stop,'#2563eb'],['진입',plan.entry,'#0e7490'],['1R 목표',plan.target1,'#b91c1c'],['2R 목표',plan.target2,'#b91c1c']];
+ const levels=[['손절',plan.stop,'#93c5fd'],['진입',plan.entry,'#67e8f9'],['1R 목표',plan.target1,'#fb7185'],['2R 목표',plan.target2,'#fb7185']];
  return '<div class="scenario-chart" style="background:#14243a;color:#e7effa;padding:8px;border-radius:8px"><small>가정 가격 구간 · 실제 시세 차트 아님</small><svg viewBox="0 0 320 104" width="100%" role="img" aria-label="가정 손절 진입 목표 가격 구간"><line x1="25" y1="52" x2="295" y2="52" stroke="#94a3b8" stroke-width="2"/>'+levels.map(([label,v,c],i)=>{const x=25+270*(v-plan.stop)/(plan.target2-plan.stop);return '<circle cx="'+x+'" cy="52" r="5" fill="'+c+'"/><text x="'+x+'" y="'+(i%2?82:25)+'" text-anchor="'+(i===0?'start':i===3?'end':'middle')+'" font-size="11" fill="'+c+'">'+label+'</text>'}).join('')+'</svg></div>';
 }
 function leaderDecisionMarkup(r){
