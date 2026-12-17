@@ -8,11 +8,25 @@ def read(path):
 
 
 def test_ui_version_and_pwa_cache_are_bumped():
-    assert "APP_VERSION = 'V80.7.0'" in read("app.py")
-    assert "V80.7.0" in read("templates/index.html")
-    assert "V80.7.0" in read("static/manifest.json")
-    assert "v80.7.0-shell" in read("static/sw.js")
+    assert "APP_VERSION = 'V81.0.0'" in read("app.py")
+    assert "V81.0.0" in read("templates/index.html")
+    assert "V81.0.0" in read("static/manifest.json")
+    assert "v81.0.0-shell" in read("static/sw.js")
 
+
+
+def test_trade_decision_center_is_actionable_but_manual():
+    html = read("templates/index.html")
+    js = read("static/trade_decision.js")
+    nav = read("static/navigation.js")
+    assert 'id="tradeDecisionSection"' in html
+    assert 'id="tradeBuyListKR"' in html and 'id="tradeBuyListUS"' in html
+    assert 'id="tradeSellList"' in html
+    assert '/static/trade_decision.js' in html
+    assert "tradeBuyReady" in js and "requiredBuyGates" in js
+    assert "holdingReview(row)" in js
+    assert "navigator.clipboard" in js
+    assert "trade:['tradeDecisionSection']" in nav
 
 def test_recommendations_are_separated_by_market():
     html = read("templates/index.html")

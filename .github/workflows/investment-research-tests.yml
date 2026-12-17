@@ -52,6 +52,7 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check static/app.js
+          node --check static/trade_decision.js
           node --check static/market_leader.js
           node --check static/workbench.js
       - name: Run DOM smoke tests

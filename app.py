@@ -24,7 +24,7 @@ import leader_service
 from leader_engine import replay, validate_price_strategy, PROFILES
 from workbench import Workbench, BusyError, build_runner
 
-APP_VERSION = 'V80.7.0'
+APP_VERSION = 'V81.0.0'
 app = Flask(__name__)
 
 _cache_lock = threading.Lock()
@@ -301,7 +301,7 @@ def _storage_unavailable(exc):
 
 @app.after_request
 def shell_cache_headers(response):
-    if request.path in {'/','/static/app.js','/static/app.css','/static/sw.js','/static/manifest.json','/static/market_leader.js','/static/workbench.js'}:
+    if request.path in {'/','/static/app.js','/static/app.css','/static/sw.js','/static/manifest.json','/static/market_leader.js','/static/workbench.js','/static/navigation.js','/static/trade_decision.js'}:
         response.headers['Cache-Control']='no-cache, must-revalidate'
     if request.path.startswith('/api/'):response.headers['Cache-Control']='no-store'
     return response

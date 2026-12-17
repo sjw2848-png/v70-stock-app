@@ -1,0 +1,261 @@
+/* V81.0.0 — actionable buy/sell decision center.
+ * This module only prepares human-readable order plans; it never submits broker orders.
+ */
+(()=>{
+ 'use strict';
+ const $=id=>document.getElementById(id);
+ const requiredBuyGates=['bars','fresh_daily','live_quote','quote_price','quote_alignment'];
+ const freshMs=180000;
+
+ function tradeQuoteFresh(item,now=Date.now()){
+  const quoteAt=Date.parse(item?.leader?.metrics?.quote_time||'');
+  const evaluatedAt=Date.parse(item?.leader?.evaluated_at||'');
+  return Number.isFinite(quoteAt)&&Number.isFinite(evaluatedAt)&&
+   quoteAt<=now&&evaluatedAt<=now&&now-quoteAt<=freshMs&&now-evaluatedAt<=freshMs;
+ }
+ function tradeLevelsValid(item){
+  const entry=Number(item?.entry_krw||0),target=Number(item?.target1_krw||0),stop=Number(item?.stop1_krw||0);
+  return entry>0&&target>entry&&stop>0&&stop<entry;
+ }
+ function tradeBuyReady(item){
+  if(!item||candidateTier(item)!=='buy'||Number(item.qty||0)<=0)return false;
+  if(sessionForItem(item).open!==true||sessionForItem(item).calendar_covered===false)return false;
+  if(item.leader?.state!=='review')return false;
+  if(requiredBuyGates.some(key=>leaderGateStatus(item,key)!=='PASS'))return false;
+  return tradeQuoteFresh(item)&&tradeLevelsValid(item)&&!item.hard_block;
+ }
+ function tradeBuyWaitReason(item){
+  const tier=candidateTier(item),qty=Number(item?.qty||0);
+  if(tier==='queue')return item.candidate_reason||'종목 기준은 통과했지만 계좌 위험한도 배정 순서를 기다립니다.';
+  if(tier==='watch')return item.candidate_reason||'진입조건이 아직 완성되지 않았습니다. 가격·거래량을 기다립니다.';
+  if(qty<=0)return '배정 수량이 0주입니다. 종목당 예산과 1회 허용손실 설정을 확인하세요.';
+  const session=sessionForItem(item);
+  if(session.open!==true)return `${session.label||'정규장 외 시간'} · 다음 정규장에 다시 확인하세요.`;
+  if(item.leader?.state!=='review')return '주도주·위험 검증이 완료되지 않았습니다.';
+  const missing=requiredBuyGates.filter(key=>leaderGateStatus(item,key)!=='PASS');
+  if(missing.length)return `검증 대기: ${missing.join(' · ')}`;
+  if(!tradeQuoteFresh(item))return '실시간 호가 또는 검증 시각이 3분을 초과했거나 확인되지 않았습니다.';
+  if(!tradeLevelsValid(item))return '진입가·목표가·손절가의 가격 관계를 검증할 수 없습니다.';
+  return '최종 검증이 완료되기 전에는 주문하지 마세요.';
+ }
+ function tradeNativeFromKrw(item,krw){
+  const amount=Number(krw||0);
+  if(!Number.isFinite(amount)||amount<=0)return null;
+  if(itemMarket(item)!=='US')return amount;
+  const native=Number(item?.price_native||0),won=Number(item?.price_krw||0);
+  return native>0&&won>0?amount*native/won:null;
+ }
+ function tradeCurrencyValue(item,value){
+  const n=Number(value);
+  if(!Number.isFinite(n)||n<=0)return '-';
+  return itemMarket(item)==='US'?`$${n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`:`${fmt(n)}원`;
+ }
+ function tradePriceLabel(item,krw){return tradeCurrencyValue(item,tradeNativeFromKrw(item,krw))}
+ function tradeQuoteLabel(item,quote){return tradeCurrencyValue(item,quote)}
+ function tradeStamp(item){
+  return item?.leader?.metrics?.quote_time||item?.leader?.evaluated_at||item?.price_as_of||currentAnalysisData?.generated_at||'';
+ }
+ function tradeBuyStatus(item){
+  if(tradeBuyReady(item))return{label:'매수 검토 가능 · 모든 실행검증 통과',tone:'good'};
+  const tier=candidateTier(item);
+  if(tier==='queue')return{label:'기준 통과 · 계좌 위험한도 대기',tone:'warn'};
+  if(tier==='watch')return{label:'진입 조건 대기',tone:'neutral'};
+  return{label:'매수 조건 통과 · 최종 검증 대기',tone:'warn'};
+ }
+ function tradeSplitText(item,key){
+  const rows=item?.split_plan?.[key]||[];
+  if(!rows.length)return key==='buy_tranches'?(item?.buy_rule||'분할매수 계획 미확인'):(item?.sell_plan||'분할매도 계획 미확인');
+  return rows.map(z=>`${z.label||''} ${z.qty||0}주 ${z.price_krw?('@ '+tradePriceLabel(item,z.price_krw)):'(추세보유)'}`).join(' · ');
+ }
+ function tradeBuyCard(item){
+  const ready=tradeBuyReady(item),status=tradeBuyStatus(item),market=itemMarket(item)==='US'?'미국':'한국';
+  const kind=item.category==='ETF'?'ETF':'개별주',key=encodeURIComponent(resultKey(item));
+  const quote=Number(item?.leader?.metrics?.quote_price||0),qty=Number(item.qty||0);
+  const invested=Number(item.invested_krw||qty*Number(item.entry_krw||0));
+  const risk=Number(item.planned_risk_krw||item.expected_loss_krw||0);
+  const quoteText=quote>0?tradeQuoteLabel(item,quote):`미확인 · 분석기준 ${tradePriceLabel(item,item.price_krw)}`;
+  const buyPlan=tradeSplitText(item,'buy_tranches'),sellPlan=tradeSplitText(item,'sell_tranches');
+  const reason=ready?'정규장·실시간 호가·가격 일치·일봉 기준을 모두 확인했습니다.':tradeBuyWaitReason(item);
+  return `<article class="trade-card trade-buy-card">
+   <div class="trade-card-head"><div><span class="trade-market">${market} · ${kind}</span><h4>${escapeText(item.name||item.code)}</h4><small>${escapeText(item.code||'')} · ${escapeText(item.sector||'')}</small></div><span class="trade-state trade-${status.tone}">${escapeText(status.label)}</span></div>
+   <div class="trade-order-grid">
+    <div><span>${ready?'검증 호가':'최근 수집 호가'}</span><b>${escapeText(quoteText)}</b></div>
+    <div><span>진입 참고가</span><b>${escapeText(tradePriceLabel(item,item.entry_krw))}</b></div>
+    <div><span>1차 목표</span><b class="trade-positive">${escapeText(tradePriceLabel(item,item.target1_krw))}</b></div>
+    <div><span>손절 기준</span><b class="trade-negative">${escapeText(tradePriceLabel(item,item.stop1_krw))}</b></div>
+    <div><span>계산 수량</span><b>${qty>0?`${fmt(qty)}주`:'0주'}</b></div>
+    <div><span>예상 매수금액</span><b>${escapeText(tradePriceLabel(item,invested))}</b></div>
+    <div><span>1차 목표 예상이익</span><b class="trade-positive">${escapeText(tradePriceLabel(item,item.expected_profit_krw))}</b></div>
+    <div><span>예상 손실 한도</span><b>${escapeText(tradePriceLabel(item,risk))}</b></div>
+    <div><span>목표 손익비</span><b>1:${Number(item.rrr||0).toFixed(2)}</b></div>
+   </div>
+   <div class="trade-advice ${ready?'trade-advice-good':'trade-advice-warn'}"><b>${ready?'실행 판단':'대기 사유'}</b> · ${escapeText(reason)}</div>
+   <div class="trade-split-lines"><div><b>분할매수</b><span>${escapeText(buyPlan)}</span></div><div><b>분할매도</b><span>${escapeText(sellPlan)}</span></div><div><b>진입시간</b><span>${escapeText(item.buy_time||'정규장 조건 확인')} · ${escapeText(item.time_zone_note||'')}</span></div></div>
+   <div class="trade-card-actions"><button type="button" class="primary small" data-copy-buy="${key}" ${ready?'':'disabled'}>${ready?'매수 주문안 복사':'검증 완료 후 복사 가능'}</button><a href="${escapeText(chartLink(item))}" target="_blank" rel="noopener">시세·차트 확인 ↗</a></div>
+   <small class="trade-stamp">시세 기준: ${escapeText(tradeStamp(item)?dateLabel(tradeStamp(item)):'시각 미확인')} · ${escapeText(sessionForItem(item).label||'')}</small>
+  </article>`;
+ }
+ function tradeBuyNote(item){
+  const qty=Number(item.qty||0),invested=Number(item.invested_krw||qty*Number(item.entry_krw||0));
+  return [
+   '[매수 주문 참고 · 직접 주문]',
+   `종목: ${item.name||item.code} (${item.code})`,
+   `시장: ${itemMarket(item)==='US'?'미국':'한국'} · ${item.category==='ETF'?'ETF':'개별주'}`,
+   `검증 호가: ${tradeQuoteLabel(item,item.leader?.metrics?.quote_price)}`,
+   `진입 참고가: ${tradePriceLabel(item,item.entry_krw)}`,
+   `수량 상한: ${qty}주`,
+   `예상 매수금액: ${tradePriceLabel(item,invested)}`,
+   `1차 목표: ${tradePriceLabel(item,item.target1_krw)}`,
+   `손절 기준: ${tradePriceLabel(item,item.stop1_krw)}`,
+   `예상 손실 한도: ${tradePriceLabel(item,item.planned_risk_krw||item.expected_loss_krw)}`,
+   `손익비: 1:${Number(item.rrr||0).toFixed(2)}`,
+   `검증 시각: ${tradeStamp(item)?dateLabel(tradeStamp(item)):'미확인'}`,
+   '주의: 참고 계획이며 주문은 증권사에서 직접 입력합니다. 주문 직전 호가·수량·수수료·환율을 다시 확인하세요.'
+  ].join('\n');
+ }
+ function tradeSellPercentQuantity(row,percent){
+  const qty=Number(row?.qty||0);
+  if(!Number.isFinite(qty)||qty<=0)return 0;
+  if(rowIsUS(row,row.last?.item)&&!Number.isInteger(qty))return Math.min(qty,Math.round(qty*percent/100*1000)/1000);
+  return Math.min(qty,Math.floor(qty*percent/100));
+ }
+ function tradeSellScenario(row,percent,metrics){
+  const item=row?.last?.item,qty=tradeSellPercentQuantity(row,percent);
+  if(!item||!metrics||qty<=0)return{qty:0,valueKrw:0,pnlKrw:0,nativeValue:null};
+  const valueKrw=metrics.live*qty,avg=avgKrw(row,item);
+  const pnlKrw=avg>0?(metrics.live-avg)*qty:null;
+  const quote=Number(item?.leader?.metrics?.quote_price||0);
+  const nativeValue=rowIsUS(row,item)&&quote>0?quote*qty:null;
+  return{qty,valueKrw,pnlKrw,nativeValue};
+ }
+ function tradeSellStatus(review){
+  const rank=Number(review?.rank||7);
+  const map={
+   1:{label:'손절 기준 도달 · 위험관리 검토',tone:'bad',advice:'검증 호가가 손절 기준 이하입니다. 추가매수는 중단하고 잔여 물량 정리 여부를 판단하세요.',defaultPct:100,defaultLabel:'전량 정리 시나리오'},
+   2:{label:'비중 축소 검토',tone:'warn',advice:'위험 또는 제외 조건이 발생했습니다. 보유 비중을 줄이는 방안을 검토하세요.',defaultPct:50,defaultLabel:'50% 축소 시나리오'},
+   3:{label:'1차 목표 도달 · 일부 익절 검토',tone:'good',advice:'검증 호가가 1차 목표에 도달했습니다. 일부 이익실현 후 잔여 물량의 추세손절을 검토하세요.',defaultPct:50,defaultLabel:'50% 익절 시나리오'},
+   4:{label:'보유 유지 · 추가진입 별도 검토',tone:'good',advice:'검증 기준은 유지됩니다. 보유를 우선 검토하되 추가매수는 신규 진입 조건으로 별도 판단하세요.',defaultPct:0,defaultLabel:'보유 유지'},
+   5:{label:'보유 관찰',tone:'neutral',advice:'목표·손절 사이 또는 추가 검증이 필요합니다. 가격과 거래량을 다시 확인하세요.',defaultPct:0,defaultLabel:'보유 관찰'},
+   7:{label:'판단 보류 · 최신 검증 필요',tone:'neutral',advice:'평단·수량·시세 시각 또는 검증자료가 부족합니다. 최신분석을 먼저 실행하세요.',defaultPct:0,defaultLabel:'판단 보류'}
+  };
+  return map[rank]||map[7];
+ }
+ function tradeSellCard(row){
+  const item=row?.last?.item,review=holdingReview(row),metrics=holdingRiskMetrics(row,NaN),status=tradeSellStatus(review);
+  const id=String(row.id||''),qty=Number(row.qty||0),us=rowIsUS(row,item),quote=Number(item?.leader?.metrics?.quote_price||0);
+  const avg=avgLabel(row,item),pnl=metrics&&avgKrw(row,item)>0?(metrics.live/avgKrw(row,item)-1)*100:(item?.held_action?.pnl_pct??null);
+  const stamp=item?.leader?.metrics?.quote_time||row?.last?.at||'';
+  const defaultPct=metrics?status.defaultPct:0,scenario=defaultPct?tradeSellScenario(row,defaultPct,metrics):null;
+  const defaultText=scenario&&scenario.qty>0?
+   `${scenario.qty}주 매도 · 예상금액 ${us?(scenario.nativeValue===null?'USD 금액 미확인':tradeQuoteLabel(item,scenario.nativeValue)+' · 약 '+fmt(Math.round(scenario.valueKrw))+'원'):`${fmt(Math.round(scenario.valueKrw))}원`} · 예상손익 ${scenario.pnlKrw===null?'미계산':pct(scenario.pnlKrw/Math.max(avgKrw(row,item)*scenario.qty,1)*100)}`:
+   (defaultPct?'정수 주식 기준 계산 수량 0주 · 비율 또는 보유수량을 확인하세요.':`기본 판단: ${status.defaultLabel}. 매도 비율을 선택하면 예상 수량과 금액을 계산합니다.`);
+  const controls=metrics?`<div class="trade-sell-controls"><div class="trade-sell-label">매도 수량 계산 · 기본 ${escapeText(status.defaultLabel)}</div><div class="trade-percent-buttons">${[25,50,75,100].map(p=>`<button type="button" class="ghost small ${p===defaultPct?'selected':''}" data-sell-pct="${p}" data-sell-id="${escapeText(id)}">${p}%</button>`).join('')}</div><div class="trade-sell-result" data-sell-result="${escapeText(id)}">${escapeText(defaultText)}</div><button type="button" class="secondary small" data-copy-sell="${escapeText(id)}" data-sell-copy-pct="${defaultPct}" ${scenario&&scenario.qty>0?'':'disabled'}>선택한 매도 주문안 복사</button></div>`:
+   '<div class="trade-sell-controls trade-sell-unavailable">매도 수량·금액 계산 중단 · 검증된 최신 시세가 없습니다. 보유 종목 최신분석을 실행하세요.</div>';
+  const quoteText=metrics&&quote>0?tradeQuoteLabel(item,quote):'검증 호가 미확인';
+  const priceRows=metrics?`<div><span>검증 호가</span><b>${escapeText(quoteText)}</b></div><div><span>평단</span><b>${escapeText(avg)}</b></div><div><span>평가손익</span><b class="${pnl!==null&&pnl>=0?'trade-positive':'trade-negative'}">${pnl===null?'-':pct(pnl)}</b></div><div><span>보유 수량</span><b>${escapeText(String(qty))}주</b></div><div><span>손절 기준</span><b class="trade-negative">${escapeText(tradePriceLabel(item,item?.stop1_krw))}</b></div><div><span>1차 목표</span><b class="trade-positive">${escapeText(tradePriceLabel(item,item?.target1_krw))}</b></div>`:
+   `<div><span>평단</span><b>${escapeText(avg)}</b></div><div><span>보유 수량</span><b>${escapeText(String(qty))}주</b></div><div><span>최근 분석</span><b>${escapeText(row?.last?.at?dateLabel(row.last.at):'없음')}</b></div><div><span>검증 상태</span><b>시세·시간 확인 필요</b></div>`;
+  return `<article class="trade-card trade-sell-card">
+   <div class="trade-card-head"><div><span class="trade-market">${us?'미국':'한국'} · 보유 종목</span><h4>${escapeText(row.name||item?.name||row.code||row.query||'이름 미확인')}</h4><small>${escapeText(row.code||item?.code||row.query||'')}</small></div><span class="trade-state trade-${status.tone}">${escapeText(status.label)}</span></div>
+   <div class="trade-order-grid">${priceRows}</div>
+   <div class="trade-advice ${status.tone==='bad'?'trade-advice-bad':status.tone==='good'?'trade-advice-good':'trade-advice-warn'}"><b>판단 근거</b> · ${escapeText(review.reason||status.advice)}<br><span>${escapeText(status.advice)}</span></div>
+   ${item?.held_action?.action?`<div class="trade-secondary-signal">일봉 보조판정: <b>${escapeText(item.held_action.action)}</b> · ${escapeText(item.held_action.reason||'')}</div>`:''}
+   ${controls}
+   <div class="trade-card-actions"><a href="${item?escapeText(chartLink(item)):'#'}" target="_blank" rel="noopener">${item?'시세·차트 확인 ↗':'차트 확인 불가'}</a><button type="button" class="ghost small" data-trade-refresh-holding="${escapeText(id)}">이 종목 최신분석</button></div>
+   <small class="trade-stamp">보유 평단·수량은 등록값 · 검증 시각: ${escapeText(stamp?dateLabel(stamp):'미확인')} · 실제 체결·주문 아님</small>
+  </article>`;
+ }
+ function tradeSellNote(row,metrics,percent){
+  const item=row?.last?.item,scenario=tradeSellScenario(row,percent,metrics);
+  const quote=Number(item?.leader?.metrics?.quote_price||0);
+  const valueText=rowIsUS(row,item)?
+   `${scenario.nativeValue===null?'USD 금액 미확인':tradeQuoteLabel(item,scenario.nativeValue)} · 원화환산 약 ${fmt(Math.round(scenario.valueKrw))}원`:
+   `${fmt(Math.round(scenario.valueKrw))}원`;
+  return [
+   '[매도 주문 참고 · 직접 주문]',
+   `종목: ${row.name||item?.name||row.code} (${row.code||item?.code||''})`,
+   `시장: ${rowIsUS(row,item)?'미국':'한국'}`,
+   `검증 호가: ${tradeQuoteLabel(item,quote)}`,
+   `선택 비율: ${percent}%`,
+   `매도 수량: ${scenario.qty}주 / 보유 ${row.qty}주`,
+   `예상 매도금액: ${valueText}`,
+   `평단: ${avgLabel(row,item)}`,
+   `예상 손익(원화 환산): ${scenario.pnlKrw===null?'미계산':(scenario.pnlKrw>=0?'+':'')+fmt(Math.round(scenario.pnlKrw))+'원'}`,
+   `판단 기준: ${holdingReview(row).label}`,
+   `검증 시각: ${item?.leader?.metrics?.quote_time?dateLabel(item.leader.metrics.quote_time):'미확인'}`,
+   '주의: 참고 계획이며 주문은 증권사에서 직접 입력합니다. 주문 직전 잔고·호가·수수료·세금을 확인하세요.'
+  ].join('\n');
+ }
+ async function copyTradeText(text){
+  try{
+   if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text)}
+   else{
+    const area=document.createElement('textarea');area.value=text;area.setAttribute('readonly','');area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();
+    const ok=document.execCommand?.('copy');area.remove();if(!ok)throw new Error('복사 권한이 없습니다.');
+   }
+   const status=$('tradeDecisionStatus');if(status)status.textContent='주문 참고 내용이 복사되었습니다. 증권사 주문창에서 가격·수량을 다시 확인하세요.';
+  }catch(e){const status=$('tradeDecisionStatus');if(status)status.textContent='복사할 수 없습니다. 화면의 가격·수량을 직접 확인해 입력하세요.'}
+ }
+ function renderTradeDecision(){
+  const root=$('tradeDecisionSection');if(!root)return;
+  const generated=currentAnalysisData?.generated_at||'';
+  const meta=$('tradeDecisionMeta');
+  if(meta)meta.textContent=`시장 분석: ${generated?dateLabel(generated):'최신 분석 전'} · ${sessionSummary()} · 매수 즉시검토는 실시간 호가·가격 일치·정규장 5개 검증을 모두 통과한 경우에만 표시합니다.`;
+  const candidates=allResults.filter(x=>x?.ok&&['buy','queue','watch'].includes(candidateTier(x)));
+  const tierOrder={buy:0,queue:1,watch:2};
+  const sortCandidates=(items)=>[...items].sort((a,b)=>Number(tradeBuyReady(b))-Number(tradeBuyReady(a))||
+   (tierOrder[candidateTier(a)]??9)-(tierOrder[candidateTier(b)]??9)||scoreItem(b)-scoreItem(a));
+  const kr=sortCandidates(candidates.filter(x=>itemMarket(x)==='KR')).slice(0,6);
+  const us=sortCandidates(candidates.filter(x=>itemMarket(x)==='US')).slice(0,6);
+  const ready=candidates.filter(tradeBuyReady).length,qualified=candidates.filter(x=>candidateTier(x)==='buy').length;
+  const queued=candidates.filter(x=>candidateTier(x)==='queue').length,watch=candidates.filter(x=>candidateTier(x)==='watch').length;
+  const buySummary=$('tradeBuySummary');
+  if(buySummary)buySummary.innerHTML=`즉시 매수 검토 <b>${ready}개</b> · 모델 기준통과 <b>${qualified}개</b> · 위험한도 대기 <b>${queued}개</b> · 관찰 <b>${watch}개</b>`;
+  const krBox=$('tradeBuyListKR'),usBox=$('tradeBuyListUS');
+  if(krBox)krBox.innerHTML=kr.length?kr.map(tradeBuyCard).join(''):'<div class="trade-empty">현재 한국 시장에 매수 기준통과·관찰 후보가 없습니다. 최신 시장분석 후 다시 확인하세요.</div>';
+  if(usBox)usBox.innerHTML=us.length?us.map(tradeBuyCard).join(''):'<div class="trade-empty">현재 미국 시장에 매수 기준통과·관찰 후보가 없습니다. 미국 정규장 시세를 확인한 뒤 다시 분석하세요.</div>';
+  const sellBox=$('tradeSellList'),sellSummary=$('tradeSellSummary');
+  if(!accountConnected){
+   if(sellSummary)sellSummary.textContent='개인 계정을 연결해야 보유 종목별 매도 판단을 안전하게 표시할 수 있습니다.';
+   if(sellBox)sellBox.innerHTML='<div class="trade-empty">🔒 개인 계정 연결 후 보유 종목을 등록하세요. 평단·수량을 저장하고 각 종목의 최신분석을 실행하면 매도·보유 판단과 매도 수량 계산이 표시됩니다. <button type="button" class="secondary small" data-trade-go-portfolio>내 종목 센터 열기</button></div>';
+   return;
+  }
+  const held=portfolioLoad().filter(row=>row.type==='held');
+  if(sellSummary)sellSummary.innerHTML=`보유 종목 <b>${held.length}개</b> · 시세 검증 통과 <b>${held.filter(row=>holdingRiskMetrics(row,NaN)).length}개</b> · 판단 보류 <b>${held.filter(row=>holdingReview(row).rank===7).length}개</b>`;
+  if(sellBox)sellBox.innerHTML=held.length?held.map(tradeSellCard).join(''):'<div class="trade-empty">등록된 보유 종목이 없습니다. 내 종목 센터에서 종목명·평단·수량을 입력하세요.</div>';
+ }
+ function findHolding(id){return portfolioLoad().find(row=>String(row.id||'')===String(id||''))}
+ function bindTradeActions(){
+  const root=$('tradeDecisionSection');if(!root||root.dataset.bound==='1')return;root.dataset.bound='1';
+  root.addEventListener('click',event=>{
+   const target=event.target;
+   const refreshMarket=target.closest?.('#tradeRefreshMarketBtn');
+   if(refreshMarket){$('analyzeBtn')?.click();return}
+   const refreshHoldings=target.closest?.('#tradeRefreshHoldingsBtn');
+   if(refreshHoldings){$('portfolioRefresh')?.click();return}
+   const goPortfolio=target.closest?.('[data-trade-go-portfolio]');
+   if(goPortfolio){if(window.StockScreens?.openSection)window.StockScreens.openSection('portfolioCenter');else $('portfolioCenter')?.scrollIntoView({behavior:'smooth'});return}
+   const copyBuy=target.closest?.('[data-copy-buy]');
+   if(copyBuy){const key=decodeURIComponent(copyBuy.dataset.copyBuy||'');const item=allResults.find(x=>resultKey(x)===key);if(item&&tradeBuyReady(item))copyTradeText(tradeBuyNote(item));else{const s=$('tradeDecisionStatus');if(s)s.textContent='최신 검증이 만료되었습니다. 시장 최신분석을 다시 실행하세요.'}return}
+   const sellPct=target.closest?.('[data-sell-pct]');
+   if(sellPct){
+    const row=findHolding(sellPct.dataset.sellId),metrics=row?holdingRiskMetrics(row,NaN):null,percent=Number(sellPct.dataset.sellPct);
+    const card=sellPct.closest('.trade-sell-card'),result=card?.querySelector('[data-sell-result]'),copy=card?.querySelector('[data-copy-sell]');
+    if(!row||!metrics||![25,50,75,100].includes(percent)){if(result)result.textContent='최신 시세 검증이 만료되었습니다. 다시 분석하세요.';if(copy)copy.disabled=true;return}
+    const scenario=tradeSellScenario(row,percent,metrics),item=row.last?.item,us=rowIsUS(row,item);
+    if(result)result.textContent=scenario.qty>0?
+     `${scenario.qty}주 매도 · 예상금액 ${us?(scenario.nativeValue===null?'USD 금액 미확인':tradeQuoteLabel(item,scenario.nativeValue)+' · 약 '+fmt(Math.round(scenario.valueKrw))+'원'):`${fmt(Math.round(scenario.valueKrw))}원`} · 예상손익 ${scenario.pnlKrw===null?'미계산':pct(scenario.pnlKrw/Math.max(avgKrw(row,item)*scenario.qty,1)*100)}`:
+     '정수 주식 기준 0주입니다. 더 높은 비율을 선택하거나 보유 수량을 확인하세요.';
+    if(copy){copy.dataset.sellCopyPct=String(percent);copy.disabled=scenario.qty<=0}
+    card?.querySelectorAll('[data-sell-pct]').forEach(button=>button.classList.toggle('selected',button===sellPct));
+    return;
+   }
+   const copySell=target.closest?.('[data-copy-sell]');
+   if(copySell){const row=findHolding(copySell.dataset.copySell),percent=Number(copySell.dataset.sellCopyPct),metrics=row?holdingRiskMetrics(row,NaN):null;if(row&&metrics&&percent>0)copyTradeText(tradeSellNote(row,metrics,percent));else{const s=$('tradeDecisionStatus');if(s)s.textContent='매도안 복사 전 최신 보유종목 분석이 필요합니다.'}return}
+   const refreshOne=target.closest?.('[data-trade-refresh-holding]');
+   if(refreshOne){const row=findHolding(refreshOne.dataset.tradeRefreshHolding);if(row){const old=$('tradeDecisionStatus');if(old)old.textContent=`${row.name||row.code||row.query} 최신분석을 시작합니다.`;refreshOne.disabled=true;refreshOne.textContent='분석중…';analyzePortfolioRow(row,true).then(()=>{renderPortfolio();refreshOne.disabled=false;refreshOne.textContent='이 종목 최신분석'}).catch(()=>{refreshOne.disabled=false;refreshOne.textContent='이 종목 최신분석'})}return}
+  });
+ }
+ window.renderTradeDecision=renderTradeDecision;
+ bindTradeActions();
+ renderTradeDecision();
+})();

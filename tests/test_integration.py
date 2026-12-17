@@ -67,6 +67,7 @@ def test_evidence_cannot_be_injected_via_browser(client,monkeypatch):
 
 def test_shell_revalidates_api_nostore(client):
     assert 'no-cache' in client.get('/static/market_leader.js').headers['Cache-Control']
+    assert 'no-cache' in client.get('/static/trade_decision.js').headers['Cache-Control']
     assert client.get('/health').status_code==200
     assert client.post('/api/leader-replay',json={}).headers['Cache-Control']=='no-store'
 
@@ -74,7 +75,7 @@ def test_html_ids_and_js_references(client):
     import re
     h=client.get('/').get_data(as_text=True);ids=re.findall(r'\bid="([^"]+)"',h)
     assert len(ids)==len(set(ids))
-    code=''.join((Path(__file__).parents[1]/'static'/p).read_text() for p in ['app.js','market_leader.js'])
+    code=''.join((Path(__file__).parents[1]/'static'/p).read_text() for p in ['app.js','trade_decision.js','market_leader.js'])
     refs=set(re.findall(r"\$\('([A-Za-z][A-Za-z0-9]*)'\)",code))
     assert not (refs-set(ids)), refs-set(ids)
 

@@ -19,7 +19,7 @@ else if(path==='/api/symbols')d={ok:true,items:[{code:'NVDA',name:'NVIDIA',marke
 return {ok:status<400,status,json:async()=>d}};
 const vm=require('vm');const ctx=dom.getInternalVMContext();const run=code=>new vm.Script(code).runInContext(ctx);
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{run(fs.readFileSync(path.join(root,'static/app.js'),'utf8'));run(fs.readFileSync(path.join(root,'static/market_leader.js'),'utf8'));await wait(900);
+(async()=>{run(fs.readFileSync(path.join(root,'static/app.js'),'utf8'));run(fs.readFileSync(path.join(root,'static/trade_decision.js'),'utf8'));run(fs.readFileSync(path.join(root,'static/market_leader.js'),'utf8'));await wait(900);
 assert.equal(errors.length,0,errors.join('\n'));
 assert.equal(w.document.querySelector('#surgeList .market-heading').textContent.includes('미국'),true);
 assert.equal(w.document.querySelectorAll('#surgeList .surge-item').length,2);
@@ -35,5 +35,29 @@ const pool=w.reportCandidatePool(4);assert(pool.some(r=>r.market_hint==='KR')&&p
 await w.generateAutoReport({skipEnsure:true});assert.equal(w.document.querySelectorAll('#autoReportList .market-heading').length,2);assert(w.document.querySelector('#autoReportList .market-heading').textContent.includes('미국'));
 // High score with missing fundamentals or risk never promotes a report.
 let v=w.reportVerdict(item('US'),99);assert.equal(v.rank,7);assert.equal(v.color,'#64748b');assert.match(v.label,/분석 보류/);
+// V81 trade decision center: only fully verified regular-session candidates are marked actionable.
+const now=new Date().toISOString();
+const openSessions={KR:{market:'KR',open:true,state:'regular',label:'정규장 거래중',local_time:'10:00',calendar_covered:true},US:{market:'US',open:true,state:'regular',label:'정규장 거래중',local_time:'10:00',calendar_covered:true}};
+const gates=['bars','fresh_daily','live_quote','quote_price','quote_alignment'].map(key=>({key,status:'PASS'}));
+const liveLeader={state:'review',evaluated_at:now,gates,metrics:{quote_time:now,quote_price:102.5}};
+const readyBuy={...item('US'),leader:liveLeader};
+run("setServerSessions("+JSON.stringify(openSessions)+");accountConnected=false;allResults=["+JSON.stringify(readyBuy)+"];currentAnalysisData={generated_at:"+JSON.stringify(now)+",results:allResults};window.renderTradeDecision();");
+assert(w.document.querySelector('#tradeBuyListUS').textContent.includes('매수 검토 가능'));
+assert(w.document.querySelector('#tradeBuyListUS').textContent.includes('$102.50'));
+assert.equal(w.document.querySelector('#tradeBuyListUS [data-copy-buy]').disabled,false);
+const staleBuy={...readyBuy,leader:{...liveLeader,metrics:{...liveLeader.metrics,quote_time:new Date(Date.now()-300000).toISOString()}}};
+run("allResults=["+JSON.stringify(staleBuy)+"];window.renderTradeDecision();");
+assert(w.document.querySelector('#tradeBuyListUS').textContent.includes('3분'));
+assert.equal(w.document.querySelector('#tradeBuyListUS [data-copy-buy]').disabled,true);
+// A verified held position above target displays a sell review and calculates the selected share count.
+const sellLeader={...liveLeader,metrics:{quote_time:now,quote_price:111.0}};
+const heldItem={...item('US'),price_native:111.0,price_krw:155500,leader:sellLeader};
+const heldRow={id:'held|US|NVDA',type:'held',market:'US',avg:100,qty:4,name:'NVIDIA',code:'NVDA',last:{item:heldItem,at:now}};
+run("accountConnected=true;portfolioRows=["+JSON.stringify(heldRow)+"];allResults=["+JSON.stringify(readyBuy)+"];window.renderTradeDecision();");
+assert(w.document.querySelector('#tradeSellList').textContent.includes('1차 목표 도달'));
+const sellButton=w.document.querySelector('#tradeSellList [data-sell-pct="50"]');
+assert(sellButton);sellButton.click();
+assert(w.document.querySelector('#tradeSellList [data-sell-result]').textContent.includes('2주 매도'));
+assert.equal(w.document.querySelector('#tradeSellList [data-copy-sell]').disabled,false);
 assert.equal(errors.length,0,errors.join('\n'));console.log('UI DOM flows PASS: radar market order, leader rows, replay, backtest, company input, 15 sections, USD, invalidation, dual-market report, unknown gates.');
 dom.window.close();fs.rmSync(temp,{recursive:true,force:true});})().catch(e=>{console.error(e);dom.window.close();fs.rmSync(temp,{recursive:true,force:true});process.exitCode=1});
