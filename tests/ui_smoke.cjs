@@ -41,19 +41,19 @@ const openSessions={KR:{market:'KR',open:true,state:'regular',label:'정규장 �
 const gates=['bars','fresh_daily','live_quote','quote_price','quote_alignment'].map(key=>({key,status:'PASS'}));
 const liveLeader={state:'review',evaluated_at:now,gates,metrics:{quote_time:now,quote_price:102.5}};
 const readyBuy={...item('US'),leader:liveLeader};
-run("setServerSessions("+JSON.stringify(openSessions)+");accountConnected=false;allResults=["+JSON.stringify(readyBuy)+"];currentAnalysisData={generated_at:"+JSON.stringify(now)+",results:allResults};renderTradeDecision();");
+run("setServerSessions("+JSON.stringify(openSessions)+");accountConnected=false;allResults=["+JSON.stringify(readyBuy)+"];currentAnalysisData={generated_at:"+JSON.stringify(now)+",results:allResults};window.renderTradeDecision();");
 assert(w.document.querySelector('#tradeBuyListUS').textContent.includes('매수 검토 가능'));
 assert(w.document.querySelector('#tradeBuyListUS').textContent.includes('$102.50'));
 assert.equal(w.document.querySelector('#tradeBuyListUS [data-copy-buy]').disabled,false);
 const staleBuy={...readyBuy,leader:{...liveLeader,metrics:{...liveLeader.metrics,quote_time:new Date(Date.now()-300000).toISOString()}}};
-run("allResults=["+JSON.stringify(staleBuy)+"];renderTradeDecision();");
+run("allResults=["+JSON.stringify(staleBuy)+"];window.renderTradeDecision();");
 assert(w.document.querySelector('#tradeBuyListUS').textContent.includes('3분'));
 assert.equal(w.document.querySelector('#tradeBuyListUS [data-copy-buy]').disabled,true);
 // A verified held position above target displays a sell review and calculates the selected share count.
 const sellLeader={...liveLeader,metrics:{quote_time:now,quote_price:112.5}};
 const heldItem={...item('US'),leader:sellLeader};
 const heldRow={id:'held|US|NVDA',type:'held',market:'US',avg:100,qty:4,name:'NVIDIA',code:'NVDA',last:{item:heldItem,at:now}};
-run("accountConnected=true;portfolioRows=["+JSON.stringify(heldRow)+"];allResults=["+JSON.stringify(readyBuy)+"];renderTradeDecision();");
+run("accountConnected=true;portfolioRows=["+JSON.stringify(heldRow)+"];allResults=["+JSON.stringify(readyBuy)+"];window.renderTradeDecision();");
 assert(w.document.querySelector('#tradeSellList').textContent.includes('1차 목표 도달'));
 const sellButton=w.document.querySelector('#tradeSellList [data-sell-pct="50"]');
 assert(sellButton);sellButton.click();
