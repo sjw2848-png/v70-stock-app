@@ -599,7 +599,7 @@ async function accountConnect({migrateLegacy=false,auto=false}={}){
   if(d.account_id&&d.account_id!==id){$('accountId').value=d.account_id}
   saveSettings();if(pw)saveAccountSecret();updateRecoveryButton();
   setAccountStatus(`🔐 ${d.account_id} 계정 연결됨 · ${d.auth_via==='cookie'?'자동 로그인 세션':'비밀번호 인증'} · 이 계정 자산만 표시`,true);
-  await portfolioCloudLoad(migrateLegacy,{force:true});if(allResults.some(x=>x.ok)&&$('reportIncludeWatch')?.checked!==false)setTimeout(()=>generateAutoReport({skipEnsure:true}),80);return true;
+  await portfolioCloudLoad(migrateLegacy,{force:true});await syncHoldingHistory();if(allResults.some(x=>x.ok)&&$('reportIncludeWatch')?.checked!==false)setTimeout(()=>generateAutoReport({skipEnsure:true}),80);return true;
  }catch(e){
   accountConnected=false;renderPortfolio();updateSyncDiagnostics({state:'locked',message:e.message});updateRecoveryButton();
   if(!auto)setAccountStatus(`🔒 계정 연결 오류: ${e.message}`);else setAccountStatus('🔒 서버 연결/로그인 세션 확인 실패 · ID와 비밀번호로 다시 연결하세요.');
@@ -715,27 +715,132 @@ async function addPortfolio(type,accumulate=false){
  setTimeout(async()=>{const it=await analyzePortfolioRow(rec,true);if(it){renderPortfolio();$('portfolioStatus').textContent=`✅ ${it.name||rec.name||q} 저장 · 🏷 ${it.sector||'섹터 확인 필요'} · 최신분석 반영`;if(type==='watch'&&allResults.some(x=>x.ok))setTimeout(()=>generateAutoReport({skipEnsure:true}),60)}},20);
 }
 async function analyzePortfolioRow(rec,quiet=false){
- const headers={'Content-Type':'application/json'},pin=$('appPin').value.trim();if(pin)headers['X-App-Pin']=pin;const payload={...settingsPayload(),query:rec.code||rec.query,market_hint:rec.market||'AUTO',search_avg_price:rec.type==='held'?Number(rec.avg||0):0,search_held_qty:rec.type==='held'?Number(rec.qty||0):0};
- try{const res=await fetch('/api/search',{method:'POST',headers,body:JSON.stringify(payload)}),data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'분석 실패');const rows=portfolioLoad(),x=rows.find(z=>z.id===rec.id);if(x){const it=data.item||{};if(x.name&&(!it.name||it.name===it.code||it.name===x.code))it.name=x.name;if((!x.name||x.name===x.code||x.name===x.query)&&it.name&&it.name!==it.code)x.name=it.name;if(it.code)x.code=it.code;if(it.sector)x.sector=it.sector;if(it.sector_major)x.sector_major=it.sector_major;if(it.source_sector)x.source_sector=it.source_sector;if(Array.isArray(it.theme_tags))x.theme_tags=it.theme_tags.slice(0,6);x.sector_updated_at=new Date().toISOString();x.last={item:it,at:data.generated_at||new Date().toISOString()};portfolioRows=rows;savePortfolioLocalSafe(rows);portfolioCloudSave(true,rows)}return data.item}catch(e){if(!quiet)$('portfolioStatus').textContent=`${rec.name||rec.query} 분석 오류: ${e.message}`;return null}
+ const ownerAtStart=currentAccountId();const headers={'Content-Type':'application/json'},pin=$('appPin').value.trim();if(pin)headers['X-App-Pin']=pin;const payload={...settingsPayload(),query:rec.code||rec.query,market_hint:rec.market||'AUTO',search_avg_price:rec.type==='held'?Number(rec.avg||0):0,search_held_qty:rec.type==='held'?Number(rec.qty||0):0};
+ try{const res=await fetch('/api/search',{method:'POST',headers,body:JSON.stringify(payload)}),data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'분석 실패');if(data.item?.ok){try{const l=await reportExtra('/api/leader-item',data.item);data.item.leader=l?.gates?l:null}catch(e){data.item.leader=null}}if(!accountConnected||currentAccountId()!==ownerAtStart)return null;const rows=portfolioLoad(),x=rows.find(z=>z.id===rec.id);if(x){const it=data.item||{};if(x.name&&(!it.name||it.name===it.code||it.name===x.code))it.name=x.name;if((!x.name||x.name===x.code||x.name===x.query)&&it.name&&it.name!==it.code)x.name=it.name;if(it.code)x.code=it.code;if(it.sector)x.sector=it.sector;if(it.sector_major)x.sector_major=it.sector_major;if(it.source_sector)x.source_sector=it.source_sector;if(Array.isArray(it.theme_tags))x.theme_tags=it.theme_tags.slice(0,6);x.sector_updated_at=new Date().toISOString();x.last={item:it,at:data.generated_at||new Date().toISOString()};recordHoldingHistory(x);portfolioRows=rows;savePortfolioLocalSafe(rows);portfolioCloudSave(true,rows)}return data.item}catch(e){if(!quiet)$('portfolioStatus').textContent=`${rec.name||rec.query} 분석 오류: ${e.message}`;return null}
 }
 // V78.16.0: US averages are entered in USD. Convert with the FX implied by the latest analysis
 // (price_krw / price_native) so the account summary no longer adds dollars to won.
 function rowIsUS(r,it){return String(r?.market||'').toUpperCase()==='US'||it?.category==='US'||it?.market==='US'}
 function avgKrw(r,it){const av=Number(r?.avg||0);if(!av)return 0;if(!rowIsUS(r,it))return av;const pn=Number(it?.price_native||0),pk=Number(it?.price_krw||0);if(!(pn>0&&pk>0))return 0;if(av>=pn*20)return av;return av*(pk/pn)}
 function avgLabel(r,it){const av=Number(r?.avg||0);if(!av)return'-';return rowIsUS(r,it)&&!(Number(it?.price_native||0)>0&&av>=Number(it.price_native)*20)?`$${Number(av).toLocaleString('en-US',{maximumFractionDigits:2})}`:`${fmt(av)}원`}
+// Holding review is not an order signal. Saved prices are reference-only.
+function holdingReview(row,now=Date.now()){
+ const x=row?.last?.item,qty=Number(row?.qty),avg=Number(row?.avg),px=Number(x?.price_krw),stop=Number(x?.stop1_krw),target=Number(x?.target1_krw);
+ const result=(rank,label,color,reason)=>({rank,label,color,reason});
+ const hold=reason=>result(7,'판단 보류','#64748b',reason);
+ if(row?.type!=='held'||!x?.ok||![qty,avg,px,stop,target].every(v=>Number.isFinite(v)&&v>0)||stop>=target)return hold('평단·수량·가격·위험 기준 확인 필요');
+ const age=now-Date.parse(row.last.at);
+ if(!Number.isFinite(age)||age<0||age>180000)return hold('저장 분석 갱신 필요');
+ const l=x.leader,m=l?.metrics||{},qa=now-Date.parse(m.quote_time),la=now-Date.parse(l?.evaluated_at);
+ if(!sessionForItem(x).open||sessionForItem(x).calendar_covered===false||!Number.isFinite(qa)||qa<0||qa>180000||!Number.isFinite(la)||la<0||la>180000||!['bars','fresh_daily','live_quote','quote_price','quote_alignment'].every(k=>l?.gates?.some(g=>g.key===k&&g.status==='PASS')))return hold('정규장 원본 시세 재검증 필요');
+ const native=Number(x.price_native),quote=Number(m.quote_price);
+ if(!Number.isFinite(native)||native<=0||!Number.isFinite(quote)||quote<=0||Math.abs(quote/native-1)>.005)return hold('원본 시세와 분석 가격 불일치');
+ const live=px*quote/native;
+ if(live<=stop)return result(1,'손절 기준 도달 · 위험 검토','#2563eb','검증 시세가 손절 참고 기준 이하');
+ if(x.hard_block||l.state==='excluded')return result(2,'비중 축소 검토','#c2410c','위험 또는 제외 조건 발생');
+ if(live>=target)return result(3,'일부 이익 실현 검토','#b91c1c','검증 시세가 1차 목표 참고 기준 이상');
+ if(l.state==='review'&&l.gates.every(g=>g.status==='PASS'))return result(4,'보유 유지 · 추가 진입 별도 검토','#15803d','신규 진입은 계좌 위험한도 별도 확인');
+ return result(5,'보유 관찰','#0e7490','목표·손절 기준 사이, 추가 조건 확인');
+}
+function holdingRiskMetrics(row,total,now=Date.now()){
+ const d=holdingReview(row,now),x=row?.last?.item;
+ if(d.rank===7)return null;
+ const qty=Number(row.qty),live=Number(x.price_krw)*Number(x.leader.metrics.quote_price)/Number(x.price_native),stop=Number(x.stop1_krw),target=Number(x.target1_krw);
+ const value=qty*live;
+ return {live,stop,target,qty,value,risk:Math.max(0,live-stop)*qty,downside:Math.max(0,live-stop)/live*100,weight:Number.isFinite(total)&&total>=value?value/total*100:null};
+}
+function holdingSaleScenario(qty,percent){
+ if(!Number.isFinite(qty)||qty<=0||!Number.isFinite(percent)||percent<0||percent>100)return null;
+ return Math.min(qty,Math.floor(qty*percent/100));
+}
+// Account-scoped local observation history; never represents executed trades.
+function holdingHistoryUpdate(history,row,now=Date.now()){
+ const m=holdingRiskMetrics(row,NaN,now),d=holdingReview(row,now),x=row?.last?.item;
+ const old=Array.isArray(history)?history:[];
+ if(!m||!row.id||!x.code)return old;
+ const quoteAt=x.leader.metrics.quote_time,ts=Date.parse(quoteAt),native=Number(x.leader.metrics.quote_price),fx=m.live/native;
+ const key=String(x.market||row.market)+'|'+String(x.code)+'|'+String(row.id);
+ const id=key+'|'+quoteAt;
+ if(old.some(z=>z.id===id))return old;
+ const updated=old.map(z=>{
+ if(z.key!==key||!(ts>Date.parse(z.quoteAt))||!(ts>Date.parse(z.lastObservedAt||z.quoteAt))||!(z.native>0))return z;
+ const ret=(native/z.native-1)*100;
+ const hit=z.hit||(native<=z.stopNative?'stop':native>=z.targetNative?'target':null);
+ return {...z,lastObservedAt:quoteAt,lastNative:native,returnPct:ret,hit,hitAt:z.hitAt||(hit?quoteAt:null)};
+ });
+ return [{id,key,quoteAt,rank:d.rank,label:d.label,native,stopNative:m.stop/fx,targetNative:m.target/fx,qty:m.qty,lastObservedAt:quoteAt,lastNative:native,returnPct:null,hit:null,hitAt:null},...updated].slice(0,500);
+}
+function holdingHistoryKey(){return accountLocalKey()+':holding-review-v1'}
+let holdingHistorySyncStatus='기기 기록 · 서버 확인 전';
+let holdingHistorySyncQueue=Promise.resolve();
+function syncHoldingHistory(){
+ const account=currentAccountId(),key=holdingHistoryKey();
+ if(!accountConnected||!account)return Promise.resolve();
+ holdingHistorySyncQueue=holdingHistorySyncQueue.catch(()=>{}).then(async()=>{
+ if(!accountConnected||currentAccountId()!==account)return;
+ try{
+ const local=loadJson(key,[]),r=await fetch('/api/holding-history',{method:'POST',headers:portfolioHeaders(),credentials:'same-origin',body:JSON.stringify({rows:Array.isArray(local)?local.slice(0,500):[]})}),d=await r.json();
+ if(!r.ok||!d.ok||!Array.isArray(d.rows))throw Error('history sync failed');
+ if(!accountConnected||currentAccountId()!==account)return;
+ const latest=loadJson(key,[]),merged=new Map(d.rows.map(z=>[z.id,z]));
+ for(const z of Array.isArray(latest)?latest:[]){const prev=merged.get(z.id);if(!prev||Date.parse(z.lastObservedAt)>Date.parse(prev.lastObservedAt))merged.set(z.id,z)}
+ saveJson(key,[...merged.values()].sort((a,b)=>Date.parse(b.quoteAt)-Date.parse(a.quoteAt)).slice(0,500));
+ holdingHistorySyncStatus=d.persistent?'서버 저장 확인 · 영구 저장소':'서버 저장 확인 · 영구성 미확인';
+ }catch(e){holdingHistorySyncStatus='서버 동기화 실패 · 기기 기록 유지'}
+ if(accountConnected&&currentAccountId()===account)renderPortfolio();
+ });
+ return holdingHistorySyncQueue;
+}
+function holdingHistoryStats(rows,days,now=Date.now()){
+ const selected=rows.filter(z=>{const t=Date.parse(z.quoteAt);return Number.isFinite(t)&&t<=now&&t>=now-days*86400000});
+ const observed=selected.filter(z=>z.returnPct!=null&&Number.isFinite(z.returnPct));
+ return {count:selected.length,observed:observed.length,avg:observed.length?observed.reduce((a,z)=>a+z.returnPct,0)/observed.length:null,target:selected.filter(z=>z.hit==='target').length,stop:selected.filter(z=>z.hit==='stop').length};
+}
+function holdingStatsChart(z){
+ if(!z.count)return '<small>관측 기록 없음</small>';
+ const counts=[z.target,z.stop,Math.max(0,z.count-z.target-z.stop)],colors=['#b91c1c','#2563eb','#94a3b8'];
+ let x=0;
+ return '<svg viewBox="0 0 300 24" width="100%" role="img" aria-label="목표 '+counts[0]+'건 손절 '+counts[1]+'건 미관측 '+counts[2]+'건">'+counts.map((n,i)=>{const w=n/z.count*300,part='<rect x="'+x+'" y="3" width="'+w+'" height="18" fill="'+colors[i]+'"/>';x+=w;return part}).join('')+'</svg><small>빨강 목표 · 파랑 손절 · 회색 기준 도달 미관측</small>';
+}
+function holdingStatsMarkup(rows){
+ const line=(label,z)=>'<div>'+label+' · '+z.count+'건 / 후속 관측 '+z.observed+'건 · 평균 '+(z.avg==null?'미관측':pct(z.avg))+' · 목표 '+z.target+' / 손절 '+z.stop+'</div>';
+ return '<details><summary>기간·판단 유형별 관측 통계</summary>'+[7,30,90].map(d=>line(d+'일',holdingHistoryStats(rows,d))+holdingStatsChart(holdingHistoryStats(rows,d))).join('')+[1,2,3,4,5].map((rank,i)=>line(['손절 검토','축소 검토','이익 실현 검토','유지 검토','보유 관찰'][i]+' (90일)',holdingHistoryStats(rows.filter(z=>z.rank===rank),90))).join('')+'<small>관측기간이 서로 다른 단순 평균 · 실제 체결 수익률이나 승률 아님</small></details>';
+}
+function recordHoldingHistory(row){
+ if(!accountConnected||!currentAccountId()||row.type!=='held')return;
+ try{const key=holdingHistoryKey(),old=loadJson(key,[]),next=holdingHistoryUpdate(old,row);if(next!==old){saveJson(key,next);syncHoldingHistory()}}catch(e){console.warn('Holding observation history unavailable')}
+}
+function holdingHistoryMarkup(row){
+ if(!accountConnected||!currentAccountId())return '';
+ const x=row.last?.item,key=String(x?.market||row.market)+'|'+String(x?.code||row.code)+'|'+String(row.id);
+ const history=loadJson(holdingHistoryKey(),[]);
+ const all=(Array.isArray(history)?history:[]).filter(z=>z.key===key),rows=all.slice(0,10);
+ return '<small>'+escapeText(holdingHistorySyncStatus)+'</small>'+holdingStatsMarkup(all)+'<details><summary>판단 이력 · 최근 '+rows.length+'건</summary><small>계정별 클라이언트 시세 관측 기록. 실제 매도 체결 아님. 관측 사이 가격 도달 여부는 미확인.</small>'+rows.map(z=>'<div style="border-bottom:1px solid #94a3b8;padding:8px 0;overflow-wrap:anywhere"><b>'+escapeText(z.label)+'</b> · '+escapeText(dateLabel(z.quoteAt))+'<br>판단 당시 '+escapeText(String(z.native))+' · 이후 관측 수익률 <b style="color:'+pnlColor(z.returnPct)+'">'+(z.returnPct==null?'미관측':pct(z.returnPct))+'</b> · '+(z.hit==='stop'?'손절 기준 관측':z.hit==='target'?'목표 기준 관측':'기준 도달 미관측')+'</div>').join('')+'</details>';
+}
+function holdingReviewMarkup(row,total){
+ const d=holdingReview(row),m=holdingRiskMetrics(row,total);
+ const details=m?'<div class="portfolio-kpis"><span>검증 시세 평가액<b>'+fmt(Math.round(m.value))+'원</b></span><span>손절까지 추가 위험액<b>'+fmt(Math.round(m.risk))+'원</b></span><span>손절까지 하락폭<b>'+m.downside.toFixed(2)+'%</b></span><span>검증 평가액 내 비중<b>'+(m.weight===null?'미확인':m.weight.toFixed(1)+'%')+'</b></span></div><small>손절가 체결 가정 · 갭·수수료 제외 · 이미 기준 이하인 경우 추가 위험액 0은 손실 제한 보장이 아님</small>'+holdingRangeMarkup(m)+'<details><summary>일부 매도 수량 가정 (추천 아님)</summary><div class="portfolio-kpis">'+[25,50,75,100].map(p=>'<span>'+p+'% 가정<b>'+holdingSaleScenario(m.qty,p)+'주</b></span>').join('')+'</div><small>정수 주식 기준 내림 · 실제 주문 없음</small></details>':'';
+ return '<div style="border-left:5px solid '+d.color+';background:#f1f5f9;color:#0f172a;padding:10px;border-radius:8px;margin:8px 0;overflow-wrap:anywhere"><strong style="color:'+d.color+'">'+escapeText(d.label)+'</strong><div>'+escapeText(d.reason)+'</div><small>참고용 위험 검토 · 자동 주문 없음</small>'+details+'</div>';
+}
+function holdingRangeMarkup(m){
+ const lo=Math.min(m.live,m.stop),hi=Math.max(m.live,m.target);
+ if(!(hi>lo))return '';
+ const pos=v=>20+280*(v-lo)/(hi-lo);
+ return '<svg viewBox="0 0 320 100" width="100%" role="img" aria-label="검증 시세와 손절 목표 참고 가격 구간"><line x1="20" x2="300" y1="50" y2="50" stroke="#94a3b8" stroke-width="2"/>'+[['손절',m.stop,'#2563eb',22],['현재',m.live,'#0e7490',80],['목표',m.target,'#b91c1c',35]].map(([label,v,c,y])=>'<circle cx="'+pos(v)+'" cy="50" r="5" fill="'+c+'"/><text x="'+Math.max(24,Math.min(296,pos(v)))+'" y="'+y+'" fill="'+c+'" font-size="11" text-anchor="middle">'+label+'</text>').join('')+'</svg>';
+}
 function portfolioAction(item,type){if(!item)return['분석 필요','최신 분석을 실행하세요.'];if(type==='held'&&item.held_action)return[item.held_action.action,item.held_action.reason];const v=beginnerVerdict(item);return[v.text,(v.why||[]).join(' · ')]}
 function renderPortfolio(){
  const rows=portfolioLoad(),list=$('portfolioList'),sectorBox=$('portfolioSectorSummary');if(!list)return;
  if(!accountConnected){$('portfolioSummary').innerHTML='🔒 자산 잠김 · 개인계정을 연결하면 내 보유종목을 표시합니다.';if(sectorBox)sectorBox.textContent='🔒 내 종목 섹터도 계정 연결 후 표시됩니다.';list.innerHTML='<div class="portfolio-locked">🔒 현재 자산목록은 숨겨져 있습니다.<br>개인계정을 연결하면 서버에서 최신 보유종목을 자동으로 불러옵니다.</div>';updateSyncDiagnostics();return}
  const shown=rows.filter(x=>x.type===portfolioMode);$('portfolioTabHeld').className=portfolioMode==='held'?'primary':'ghost';$('portfolioTabWatch').className=portfolioMode==='watch'?'primary':'ghost';const held=rows.filter(x=>x.type==='held'),watch=rows.filter(x=>x.type==='watch');let value=0,cost=0;
- let unpriced=0;held.forEach(r=>{const it=r.last?.item;if(Number(r.qty)>0){const px=Number(it?.price_krw||0),av=avgKrw(r,it);if(px&&av){value+=px*Number(r.qty||0);cost+=av*Number(r.qty||0)}else if(Number(r.avg||0))unpriced++}});const pnl=value-cost,acc=held.filter(r=>r.accumulate);$('portfolioSummary').innerHTML=`보유 <b>${held.length}종목</b> · 🌱 매일모으기 <b>${acc.length}종목</b> · 관심 <b>${watch.length}종목</b>${cost?` · 입력원금 ${fmt(Math.round(cost))}원 · 현재평가 ${fmt(Math.round(value))}원 · 평가손익 <b style="color:${pnlColor(pnl)};background:#f1f5f9;border-radius:4px">${pnl>=0?'+':''}${fmt(Math.round(pnl))}원</b> (${pct(pnl/cost*100)})`:''}${unpriced?` · <small>시세 미확인 ${unpriced}종목 제외</small>`:''}`;
+ let unpriced=0;held.forEach(r=>{const it=r.last?.item;if(Number(r.qty)>0){const px=Number(it?.price_krw||0),av=avgKrw(r,it);if(px&&av){value+=px*Number(r.qty||0);cost+=av*Number(r.qty||0)}else if(Number(r.avg||0))unpriced++}});const verifiedTotal=held.reduce((sum,r)=>sum+(holdingRiskMetrics(r,NaN)?.value||0),0);const pnl=value-cost,acc=held.filter(r=>r.accumulate);$('portfolioSummary').innerHTML=`보유 <b>${held.length}종목</b> · 🌱 매일모으기 <b>${acc.length}종목</b> · 관심 <b>${watch.length}종목</b>${cost?` · 입력원금 ${fmt(Math.round(cost))}원 · 현재평가 ${fmt(Math.round(value))}원 · 평가손익 <b style="color:${pnlColor(pnl)};background:#f1f5f9;border-radius:4px">${pnl>=0?'+':''}${fmt(Math.round(pnl))}원</b> (${pct(pnl/cost*100)})`:''}${unpriced?` · <small>시세 미확인 ${unpriced}종목 제외</small>`:''}`;
  // My holdings sector allocation is derived from each saved holding's latest canonical analysis.
  if(sectorBox){const groups={},unknown=[];held.forEach(r=>{const it=r.last?.item||{},sec=r.sector||it.sector||'';if(!sec||sec==='기타'){unknown.push(r.name||it.name||r.code||r.query);return}const px=Number(it.price_krw||avgKrw(r,it)||0),v=px*Number(r.qty||0);const g=groups[sec]||(groups[sec]={count:0,value:0});g.count++;g.value+=v});const entries=Object.entries(groups).sort((a,b)=>b[1].value-a[1].value||b[1].count-a[1].count),tot=entries.reduce((a,[,g])=>a+g.value,0);sectorBox.innerHTML=entries.length?`🏷 <b>내 종목 섹터</b> · ${entries.slice(0,5).map(([sec,g])=>`${escapeText(sec)} <b>${tot&&g.value?`${(g.value/tot*100).toFixed(1)}%`:g.count+'종목'}</b>`).join(' · ')}${unknown.length?`<br><small>⚠️ 미분류 ${unknown.length}종목 (${escapeText(unknown.slice(0,3).join(' · '))}) · 전체 최신분석을 누르면 자동 재분류합니다.</small>`:''}`:`🏷 내 종목 섹터 · ${held.length?'아직 분류 데이터가 없습니다. 전체 최신분석을 눌러 자동 분류하세요.':'보유종목을 추가하면 섹터 비중을 표시합니다.'}`}
  if(!shown.length){list.innerHTML=`<div class="portfolio-empty">${portfolioMode==='held'?'보유/모으기 종목':'관심 종목'}을 위에서 추가하세요.</div>`;return}
  list.innerHTML=shown.map(r=>{const x=r.last?.item,[action,reason]=portfolioAction(x,r.type),pnlPct=x?.held_action?.pnl_pct,price=x?.price_krw,entry=x?.entry_krw,target=x?.target1_krw,stop=x?.stop1_krw,name=r.name||x?.name||r.query,code=r.code||x?.code||r.query,sector=r.sector||x?.sector||'',major=r.sector_major||x?.sector_major||'',sourceSector=r.source_sector||x?.source_sector||'',tags=(Array.isArray(r.theme_tags)&&r.theme_tags.length?r.theme_tags:(x?.theme_tags||[])).slice(0,4);let accum='';
   if(r.accumulate){const daily=Number(r.daily_amount||0),monthly=daily*20,h=Number(r.horizon_months||24),principal=monthly*h,targetAmt=Number(r.target_amount||0),scens=[-10,0,4,8,15].map(a=>{const mr=(a/100)/12;let bal=0;for(let i=0;i<h;i++)bal=bal*(1+mr)+monthly;return{a,value:Math.round(bal),profit:Math.round(bal-principal)}});const it=r.last?.item,dq=Number(it?.data_quality?.score||it?.data_quality_score||0),vs=Number(it?.backtest?.validation_score||0),rsi=Number(it?.rsi||50),mdd=Number(it?.backtest?.max_drawdown_pct||0);let fit='분석 필요',why='최신분석 후 장기 적합도를 평가합니다.';if(it){const score=Math.max(0,Math.min(100,Math.round(dq*.35+vs*.35+Math.max(0,100-Math.abs(rsi-55)*1.5)*.15+Math.max(0,100-mdd*3)*.15)));fit=score>=75?'🟢 장기 모으기 우수':score>=60?'🟡 분할 모으기 적합':'🟠 비중 작게·재검토';why=`장기 적합도 ${score}점 · 데이터 ${dq.toFixed(0)} · 검증 ${vs.toFixed(0)} · RSI ${rsi.toFixed(0)} · MDD ${mdd.toFixed(1)}%`;}accum=`<div class="accum-plan">🌱 <b>매일 ${fmt(daily)}원 모으기</b> · 월 약 ${fmt(monthly)}원(20거래일 가정) · 시작 ${escapeText(r.accum_start||'-')}<br><b>${fit}</b> · 평가기간 ${h}개월 · 예상 투입원금 ${fmt(principal)}원${targetAmt?` · 목표 ${fmt(targetAmt)}원`:''}<br>${escapeText(why)}<div class="accum-scenario-grid">${scens.map(z=>`<span>연 ${z.a>0?'+':''}${z.a}% 가정<b>${fmt(z.value)}원</b><small>${z.profit>=0?'+':''}${fmt(z.profit)}원</small></span>`).join('')}</div><small>가정수익률 시나리오이며 실제 수익을 보장하지 않습니다. 평가기간마다 계속 보유할지 재검토합니다.</small></div>`}
   const sectorLine=`<div class="portfolio-sector-line"><span class="sector-chip">🏷 ${escapeText(sector||'섹터 확인 필요')}${major&&major!==sector?` · ${escapeText(major)}`:''}</span>${sourceSector&&sourceSector!==sector?`<span class="sector-source-chip">원본업종 ${escapeText(sourceSector)}</span>`:''}${tags.length?`<span class="sector-source-chip">${tags.map(t=>escapeText(t)).join(' · ')}</span>`:''}</div>`;
-  return `<div class="portfolio-item"><div class="portfolio-head"><b>${escapeText(name)} <small>${escapeText(code)}</small>${r.accumulate?'<span class="accum-badge">매일 모으기</span>':''}</b><div><button type="button" data-prefresh="${escapeText(r.id)}">최신분석</button><button type="button" data-pedit="${escapeText(r.id)}">수정</button><button type="button" data-premove="${escapeText(r.id)}">삭제</button></div></div>${sectorLine}<div class="portfolio-action" style="${priceRoleStyle('neutral')}">보유·관심 판단: ${escapeText(action)}</div><div class="portfolio-kpis"><span>현재가<b>${price?fmt(price)+'원':'-'}</b></span>${r.type==='held'?`<span>내 평단<b>${avgLabel(r,x)} · ${r.qty||0}주</b></span><span>평가손익<b style="color:${pnlColor(pnlPct)};background:#f1f5f9;border-radius:4px">${pnlPct==null?'-':pct(pnlPct)}</b></span>`:`<span>기회점수<b>${x?Number(x.opportunity_score||0).toFixed(0)+'점':'-'}</b></span>`}<span>매수 참고<b style="${priceRoleStyle('entry')}">${entry?fmt(entry)+'원':'-'}</b></span><span>매도/목표 참고<b style="${priceRoleStyle('target')}">${target?fmt(target)+'원':'-'}</b></span><span>위험/손절<b style="${priceRoleStyle('stop')}">${stop?fmt(stop)+'원':'-'}</b></span></div>${accum}<div class="portfolio-reason">${escapeText(reason||'')} ${r.last?.at?`· 갱신 ${escapeText(dateLabel(r.last.at))}`:''}</div></div>`
+  return `<div class="portfolio-item"><div class="portfolio-head"><b>${escapeText(name)} <small>${escapeText(code)}</small>${r.accumulate?'<span class="accum-badge">매일 모으기</span>':''}</b><div><button type="button" data-prefresh="${escapeText(r.id)}">최신분석</button><button type="button" data-pedit="${escapeText(r.id)}">수정</button><button type="button" data-premove="${escapeText(r.id)}">삭제</button></div></div>${sectorLine}${r.type==='held'?holdingReviewMarkup(r,verifiedTotal)+holdingHistoryMarkup(r):''}<div class="portfolio-action" style="${priceRoleStyle('neutral')}">저장 분석 참고: ${escapeText(action)}</div><div class="portfolio-kpis"><span>현재가<b>${price?fmt(price)+'원':'-'}</b></span>${r.type==='held'?`<span>내 평단<b>${avgLabel(r,x)} · ${r.qty||0}주</b></span><span>평가손익<b style="color:${pnlColor(pnlPct)};background:#f1f5f9;border-radius:4px">${pnlPct==null?'-':pct(pnlPct)}</b></span>`:`<span>기회점수<b>${x?Number(x.opportunity_score||0).toFixed(0)+'점':'-'}</b></span>`}<span>매수 참고<b style="${priceRoleStyle('entry')}">${entry?fmt(entry)+'원':'-'}</b></span><span>매도/목표 참고<b style="${priceRoleStyle('target')}">${target?fmt(target)+'원':'-'}</b></span><span>위험/손절<b style="${priceRoleStyle('stop')}">${stop?fmt(stop)+'원':'-'}</b></span></div>${accum}<div class="portfolio-reason">${escapeText(reason||'')} ${r.last?.at?`· 갱신 ${escapeText(dateLabel(r.last.at))}`:''}</div></div>`
  }).join('');
  list.querySelectorAll('[data-premove]').forEach(b=>b.onclick=async()=>{await portfolioSave(portfolioLoad().filter(x=>x.id!==b.dataset.premove))});
  list.querySelectorAll('[data-pedit]').forEach(b=>b.onclick=()=>{const r=portfolioLoad().find(x=>x.id===b.dataset.pedit);if(!r)return;const i=$('portfolioQuery');i.value=r.code||r.query;i.dataset.selectedName=r.name||'';i.dataset.selectedCode=r.code||r.query;i.dataset.selectedType=r.instrument_type||'';i.dataset.selectedExchange=r.exchange||'';i.dataset.selectedSector=r.sector||'';i.dataset.selectedSectorMajor=r.sector_major||'';i.dataset.selectedSourceSector=r.source_sector||'';$('portfolioMarket').value=r.market;$('portfolioAvg').value=r.avg||'';$('portfolioQty').value=r.qty||'';if($('portfolioDaily'))$('portfolioDaily').value=r.daily_amount||'';if($('portfolioAccumStart'))$('portfolioAccumStart').value=r.accum_start||'';if($('portfolioHorizon'))$('portfolioHorizon').value=String(r.horizon_months||24);if($('portfolioTarget'))$('portfolioTarget').value=r.target_amount||'';$('portfolioStatus').textContent='값을 수정한 뒤 저장하면 종목정보·섹터도 다시 확인합니다.';(window.StockScreens?.openSection('portfolioCenter')||$('portfolioCenter').scrollIntoView({behavior:'smooth'}))});

@@ -892,6 +892,70 @@ def api_account_logout():
     resp = jsonify({'ok': True, 'version': APP_VERSION})
     return _clear_account_cookie(resp)
 
+# Client observation journal, separate from executed trades and portfolio balances.
+def _merge_holding_history(existing, incoming):
+    merged = {}
+    def stamp(value):
+        return datetime.fromisoformat(str(value).replace('Z','+00:00')).timestamp()
+    for raw in list(existing)[:500] + list(incoming)[:500]:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            key = str(raw['key'])[:240]
+            at = str(raw['quoteAt'])[:40]
+            observed = str(raw['lastObservedAt'])[:40]
+            t, u = stamp(at), stamp(observed)
+            if not key or not 0 < t <= u <= time.time()+180:
+                continue
+            native, stop, target, qty, last = [float(raw[k]) for k in ('native','stopNative','targetNative','qty','lastNative')]
+            if not all(0 < v < 1e12 for v in (native,stop,target,qty,last)) or stop >= target:
+                continue
+            rank = int(raw['rank'])
+            if rank not in (1,2,3,4,5):
+                continue
+            ident = key+'|'+at
+            hit = raw.get('hit') if raw.get('hit') in ('stop','target') else None
+            hit_at = str(raw.get('hitAt') or '')[:40] if hit else None
+            if hit and not t < stamp(hit_at) <= u:
+                continue
+            row = dict(id=ident,key=key,quoteAt=at,rank=rank,label=str(raw.get('label',''))[:100],native=native,stopNative=stop,targetNative=target,qty=qty,lastObservedAt=observed,lastNative=last,returnPct=(last/native-1)*100 if u>t else None,hit=hit,hitAt=hit_at)
+            prev=merged.get(ident)
+            if prev:
+                if u>stamp(prev['lastObservedAt']):
+                    prev.update(lastObservedAt=observed,lastNative=last,returnPct=(last/prev['native']-1)*100)
+                if hit and (not prev['hit'] or stamp(hit_at)<stamp(prev['hitAt'])):
+                    prev.update(hit=hit,hitAt=hit_at)
+            else:
+                merged[ident]=row
+        except (ValueError,TypeError,KeyError,OverflowError,OSError):
+            continue
+    return sorted(merged.values(),key=lambda z:stamp(z['quoteAt']),reverse=True)[:500]
+
+
+@app.route('/api/holding-history', methods=['GET','POST'])
+def api_holding_history():
+    if not _authorized():
+        return jsonify(ok=False,error='PIN_REQUIRED'),401
+    owner,error=_account_auth()
+    if error:
+        return jsonify(ok=False,error=error),401
+    key='holding_history:'+hashlib.sha256(owner.encode()).hexdigest()
+    path=os.path.join(DATA_DIR,key.replace(':','_')+'.json')
+    with _portfolio_lock:
+        state=_state_store.read(key,path)
+        rows=state.get('rows',[])
+        if request.method=='POST':
+            payload=request.get_json(silent=True)
+            incoming=payload.get('rows') if isinstance(payload,dict) else None
+            if not isinstance(incoming,list) or len(incoming)>500:
+                return jsonify(ok=False,error='invalid history'),400
+            rows=_merge_holding_history(rows,incoming)
+            _state_store.write(key,{'rows':rows},path)
+            if _state_store.read(key,path).get('rows')!=rows:
+                return jsonify(ok=False,error='history verification failed'),500
+    return jsonify(ok=True,rows=rows,persistent=_storage_status().get('durability') in ('database','persistent-disk'),source='client_observations')
+
+
 @app.get('/api/portfolio')
 def api_portfolio_get():
     if not _authorized():
