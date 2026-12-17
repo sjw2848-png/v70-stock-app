@@ -625,7 +625,8 @@ def api_price_chart():
     try:
         frame,adjusted=leader_service.native_bars(code,market)
         now=datetime.now(timezone.utc)
-        rows=_chart_payload(frame,adjusted,market,now)\n        levels=_chart_levels(rows)
+        rows=_chart_payload(frame,adjusted,market,now)
+        levels=_chart_levels(rows)
         if not rows:return jsonify(ok=False,error='가격 자료 없음'),503
         return jsonify(ok=True,code=code,market=market,currency='USD' if market=='US' else 'KRW',adjusted=bool(adjusted),interval='1d',rows=rows,levels=levels,generated_at=now.isoformat(),expected_session=leader_service.expected_session(market,now),source='existing price provider/cache',realtime_verified=False)
     except Exception:
