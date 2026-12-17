@@ -27,3 +27,13 @@ assert.equal(scenario.target2,111.3);
 assert.equal(context.leaderRiskScenario(row,0),null);
 assert.equal(context.leaderRiskScenario({...row,metrics:{}}),null);
 console.log('V80 risk scenario assertions passed');
+
+const atrRow={...row,metrics:{...row.metrics,atr_pct:2}};
+const atr=context.leaderAtrScenario(atrRow);
+assert.equal(atr.atr,2);
+assert.equal(atr.stop,101);
+assert.equal(atr.target1,109);
+assert.equal(atr.target2,113);
+for(const pct of [null,0,-1,Infinity,100])assert.equal(context.leaderAtrScenario({...atrRow,metrics:{...atrRow.metrics,atr_pct:pct}}),null);
+assert.equal(context.leaderAtrScenario(row),null);
+console.log('ATR scenario assertions passed');
