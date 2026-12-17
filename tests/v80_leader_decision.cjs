@@ -87,3 +87,17 @@ for(const color of ['#2563eb','#0e7490','#b91c1c'])assert(diagram.includes(color
 assert.equal(context.leaderScenarioChart(null,'US'),'');
 assert.equal(context.leaderScenarioChart({...atr,stop:atr.entry},'US'),'');
 console.log('Scenario diagram color and invalid data checks passed');
+
+vm.runInContext(app.slice(app.indexOf('function holdingReview('),app.indexOf('function holdingReviewMarkup(')),context);
+open=true;
+const now=Date.now(),stamp=new Date(now).toISOString();
+const holding={type:'held',qty:10,avg:95,last:{at:stamp,item:{ok:true,price_krw:100,price_native:100,stop1_krw:90,target1_krw:110,leader:{...row,evaluated_at:stamp,metrics:{...row.metrics,quote_time:stamp,quote_price:100}}}}};
+const hr=context.holdingReview;
+assert.equal(hr(holding,now).rank,4);
+for(const [changes,rank] of [[{stop1_krw:100},1],[{hard_block:true},2],[{target1_krw:100},3],[{leader:null},7],[{price_native:0},7],[{stop1_krw:0},7]]){
+ assert.equal(hr({...holding,last:{...holding.last,item:{...holding.last.item,...changes}}},now).rank,rank);
+}
+assert.equal(hr(holding,now+180001).rank,7);
+assert.equal(hr({...holding,qty:0},now).rank,7);
+open=false;assert.equal(hr(holding,now).rank,7);
+console.log('Holding review verification and risk priority passed');
