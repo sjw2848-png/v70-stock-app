@@ -37,3 +37,11 @@ def test_light_panels_and_overflow_regressions_are_fixed():
     assert ".market-result-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))" in css
     assert "background:#f1f5f9" not in js
     assert 'class="price-chart-panel"' in js
+
+def test_navigation_script_syntax_when_node_is_available():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node:
+        subprocess.run([node, "--check", str(ROOT / "static/navigation.js")], check=True)
