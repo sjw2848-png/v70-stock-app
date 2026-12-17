@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#07101e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="V79.9.0 주식판" />
-  <title>V79.9.0 자동 종목리포트 통합판</title>
+  <meta name="apple-mobile-web-app-title" content="V80.7.0 주식판" />
+  <title>V80.7.0 자동 종목리포트 통합판</title>
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
@@ -24,7 +24,7 @@
 <body>
   <header class="topbar">
     <div class="brand-wrap">
-      <div class="eyebrow">V79.9.0 · 시장별 매수후보·급등주·관심주 자동리포트 통합판</div>
+      <div class="eyebrow">V80.7.0 · 시장별 매수후보·급등주·관심주 자동리포트 통합판</div>
       <h1>오늘 사도 돼?</h1>
       <p id="connectionText">열자마자 YES · WAIT · NO만 먼저 확인</p>
     </div>
@@ -296,11 +296,22 @@
     </section>
 
     <section class="budget-top card" id="budgetTopSection">
-      <div class="section-title-row"><div><b>🏆 개별주 실전 우선순위 TOP 10</b><span>ETF를 제외하고 실제 개별주 매수 후보를 먼저, 조건에 가까운 관심후보를 그 다음에 보여줍니다</span></div></div>
-      <div id="budgetTopEmpty" class="quality-empty">분석 후 내 예산에 맞는 후보를 표시합니다.</div>
-      <div class="budget-table-wrap"><table class="budget-table" id="budgetTopTable" hidden><thead><tr><th>순위</th><th>종목</th><th>기회점수</th><th>판정</th><th>전략</th><th>진입가</th><th>수량/총액</th><th>1차 기대수익</th><th>1차 제한손실</th><th>추천시간</th></tr></thead><tbody id="budgetTopBody"></tbody></table></div>
-      <div id="budgetTopMobile" class="budget-mobile"></div>
-      <p class="quality-note">※ 초록색 ‘매수 후보’와 노란색 ‘진입대기’를 구분해서 보세요. 기대수익·제한손실은 계산값이며 실제 수익을 보장하지 않습니다.</p>
+      <div class="section-title-row"><div><b>🏆 국내·해외 추천종목 실전 우선순위</b><span>한국 주식과 미국 주식을 별도 순위로 표시합니다. ETF는 ETF 화면에서 따로 비교합니다.</span></div></div>
+      <div class="budget-market-grid">
+        <section class="budget-market-panel" data-budget-market="KR">
+          <div class="budget-market-head"><h3>🇰🇷 국내 주식 TOP 10</h3><span id="budgetTopKRCount">분석 대기</span></div>
+          <div id="budgetTopKREmpty" class="quality-empty">국내 분석 후 예산·위험한도를 통과한 후보를 표시합니다.</div>
+          <div class="budget-table-wrap"><table class="budget-table" id="budgetTopKRTable" hidden><thead><tr><th>순위</th><th>종목</th><th>기회점수</th><th>판정</th><th>전략</th><th>진입가</th><th>수량/총액</th><th>1차 기대수익</th><th>1차 제한손실</th><th>추천시간</th></tr></thead><tbody id="budgetTopKRBody"></tbody></table></div>
+          <div id="budgetTopKRMobile" class="budget-mobile"></div>
+        </section>
+        <section class="budget-market-panel" data-budget-market="US">
+          <div class="budget-market-head"><h3>🇺🇸 해외 주식 TOP 10</h3><span id="budgetTopUSCount">분석 대기</span></div>
+          <div id="budgetTopUSEmpty" class="quality-empty">미국 분석 후 예산·위험한도를 통과한 후보를 표시합니다.</div>
+          <div class="budget-table-wrap"><table class="budget-table" id="budgetTopUSTable" hidden><thead><tr><th>순위</th><th>종목</th><th>기회점수</th><th>판정</th><th>전략</th><th>진입가</th><th>수량/총액</th><th>1차 기대수익</th><th>1차 제한손실</th><th>추천시간</th></tr></thead><tbody id="budgetTopUSBody"></tbody></table></div>
+          <div id="budgetTopUSMobile" class="budget-mobile"></div>
+        </section>
+      </div>
+      <p class="quality-note">※ 국내와 해외의 순위를 합산하지 않습니다. 미국 진입가는 USD, 국내 진입가는 KRW로 표시하며 기대수익·제한손실은 계좌 기준 원화 계산값입니다. 매수 신호가 아닌 검토 참고자료입니다.</p>
     </section>
 
     <section class="performance-section card" id="autoStrategySection">
@@ -323,7 +334,7 @@
     </section>
 
     <section class="performance-section card" id="feedbackSection">
-      <div class="section-title-row"><div><b>🧠 V79.9.0 시장분리·시장확산·적응형 후보·성과 피드백 엔진</b><span>D+5 실제 관찰결과를 전략·시장국면·추천유형별로 분해하고 추정확률의 보정오차를 확인합니다</span></div></div>
+      <div class="section-title-row"><div><b>🧠 V80.7.0 시장분리·시장확산·적응형 후보·성과 피드백 엔진</b><span>D+5 실제 관찰결과를 전략·시장국면·추천유형별로 분해하고 추정확률의 보정오차를 확인합니다</span></div></div>
       <div id="feedbackEngine"><div class="quality-empty">D+5 완료 기록이 쌓이면 자동 분석합니다.</div></div>
       <p class="quality-note">※ 브라우저 로컬 기록 기반 감사 기능입니다. 미래 성과를 보장하거나 자동으로 공격성을 높이지 않습니다.</p>
     </section>
@@ -378,7 +389,7 @@
     </section>
 
     <section id="status" class="status">아직 분석하지 않았습니다.</section>
-    <section id="cards" class="cards"></section>
+    <section id="cards" class="market-results"></section>
 
     <section class="settings card" id="settingsSection">
       <details>
