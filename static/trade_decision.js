@@ -27,6 +27,7 @@
  }
  function tradeBuyWaitReason(item){
   const tier=candidateTier(item),qty=Number(item?.qty||0),session=sessionForItem(item);
+  if(session.calendar_covered===false)return '거래일 달력의 적용 범위를 확인할 수 없습니다. 개장 여부와 다음 거래일을 확인하기 전에는 매수하지 마세요.';
   if(session.open!==true){
    const closeDate=tradeLatestCloseDate(itemMarket(item),session),nextDate=tradeNextTradingDate(itemMarket(item),closeDate);
    if(session.state==='post_wait')return `${session.label||'정규장 종료'} · 공식 종가 자료 확정 대기 중입니다. 종가 확정 후 다음 거래일 관찰목록을 편성합니다.`;
@@ -65,6 +66,7 @@
  function tradeBuyStatus(item){
   if(tradeBuyReady(item))return{label:'매수 검토 가능 · 모든 실행검증 통과',tone:'good'};
   const session=sessionForItem(item),tier=candidateTier(item);
+  if(session.calendar_covered===false)return{label:'거래일 달력 미확인 · 매수 보류',tone:'warn'};
   if(!session.open){
    if(session.state==='post_wait')return{label:'정규장 종료 · 종가 확정 대기',tone:'neutral'};
    if(['post','afterhours'].includes(session.state))return{label:'시간외 거래 중 · 정규장 종가 관찰',tone:'neutral'};
