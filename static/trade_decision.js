@@ -195,6 +195,7 @@
   for(const market of ['KR','US']){
    const session=marketSession(market);
    if(session.open){status[market]='정규장 진행 중 · 저장된 전일 관찰목록은 당일 재검증용';continue}
+   if(session.calendar_covered===false){status[market]='거래일 달력 미지원 · 다음 거래일 날짜 계산 보류';continue}
    if(session.state==='post_wait'){status[market]='정규장 종료 · 공식 종가 확정 대기';continue}
    const closeDate=tradeLatestCloseDate(market,session),nextDate=tradeNextTradingDate(market,closeDate);
    const fresh=allResults.filter(x=>itemMarket(x)===market&&String(x.price_as_of||'').slice(0,10)===closeDate&&Number(x.session_progress_pct||0)>=99);
