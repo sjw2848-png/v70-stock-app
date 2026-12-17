@@ -1,6 +1,7 @@
 (()=> {
  const groups={
  home:['workbenchSection','answerCard','finalActionSection','topPick','noBuyCard','homeSection','summaryRow'],
+ trade:['tradeDecisionSection'],
  leaders:['leaderSection','scalpFocusSection'],
  surge:['surgeRadarSection'],
  search:['liveSearchSection'],
@@ -11,7 +12,7 @@
  performance:['autoStrategySection','strategyDashboardSection','performanceSection','feedbackSection','qualitySection','sectorSection'],
  settings:['moneySection','settingsSection']
  };
- const labels={home:'종합 현황',leaders:'주도주',surge:'급등주',search:'종목 검색',reports:'상세 리포트',etf:'ETF',portfolio:'보유 종목',results:'추천 종목',performance:'성과 검증',settings:'설정'};
+ const labels={home:'종합 현황',trade:'매수·매도',leaders:'주도주',surge:'급등주',search:'종목 검색',reports:'상세 리포트',etf:'ETF',portfolio:'보유 종목',results:'추천 종목',performance:'성과 검증',settings:'설정'};
  const shell=document.querySelector('main.shell'),nav=document.querySelector('.screen-nav');
  if(!shell||!nav)return;
  const sections=Array.from(shell.children),lookup=new Map(Object.entries(groups).flatMap(([k,ids])=>ids.map(id=>[id,k])));
