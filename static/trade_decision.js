@@ -79,17 +79,18 @@
   return `<article class="trade-card trade-buy-card">
    <div class="trade-card-head"><div><span class="trade-market">${market} · ${kind}</span><h4>${escapeText(item.name||item.code)}</h4><small>${escapeText(item.code||'')} · ${escapeText(item.sector||'')}</small></div><span class="trade-state trade-${status.tone}">${escapeText(status.label)}</span></div>
    <div class="trade-order-grid">
-    <div><span>검증 호가</span><b>${escapeText(quoteText)}</b></div>
+    <div><span>${ready?'검증 호가':'최근 수집 호가'}</span><b>${escapeText(quoteText)}</b></div>
     <div><span>진입 참고가</span><b>${escapeText(tradePriceLabel(item,item.entry_krw))}</b></div>
     <div><span>1차 목표</span><b class="trade-positive">${escapeText(tradePriceLabel(item,item.target1_krw))}</b></div>
     <div><span>손절 기준</span><b class="trade-negative">${escapeText(tradePriceLabel(item,item.stop1_krw))}</b></div>
     <div><span>계산 수량</span><b>${qty>0?`${fmt(qty)}주`:'0주'}</b></div>
     <div><span>예상 매수금액</span><b>${escapeText(tradePriceLabel(item,invested))}</b></div>
+    <div><span>1차 목표 예상이익</span><b class="trade-positive">${escapeText(tradePriceLabel(item,item.expected_profit_krw))}</b></div>
     <div><span>예상 손실 한도</span><b>${escapeText(tradePriceLabel(item,risk))}</b></div>
     <div><span>목표 손익비</span><b>1:${Number(item.rrr||0).toFixed(2)}</b></div>
    </div>
    <div class="trade-advice ${ready?'trade-advice-good':'trade-advice-warn'}"><b>${ready?'실행 판단':'대기 사유'}</b> · ${escapeText(reason)}</div>
-   <div class="trade-split-lines"><div><b>분할매수</b><span>${escapeText(buyPlan)}</span></div><div><b>분할매도</b><span>${escapeText(sellPlan)}</span></div></div>
+   <div class="trade-split-lines"><div><b>분할매수</b><span>${escapeText(buyPlan)}</span></div><div><b>분할매도</b><span>${escapeText(sellPlan)}</span></div><div><b>진입시간</b><span>${escapeText(item.buy_time||'정규장 조건 확인')} · ${escapeText(item.time_zone_note||'')}</span></div></div>
    <div class="trade-card-actions"><button type="button" class="primary small" data-copy-buy="${key}" ${ready?'':'disabled'}>${ready?'매수 주문안 복사':'검증 완료 후 복사 가능'}</button><a href="${escapeText(chartLink(item))}" target="_blank" rel="noopener">시세·차트 확인 ↗</a></div>
    <small class="trade-stamp">시세 기준: ${escapeText(tradeStamp(item)?dateLabel(tradeStamp(item)):'시각 미확인')} · ${escapeText(sessionForItem(item).label||'')}</small>
   </article>`;
@@ -251,7 +252,7 @@
    const copySell=target.closest?.('[data-copy-sell]');
    if(copySell){const row=findHolding(copySell.dataset.copySell),percent=Number(copySell.dataset.sellCopyPct),metrics=row?holdingRiskMetrics(row,NaN):null;if(row&&metrics&&percent>0)copyTradeText(tradeSellNote(row,metrics,percent));else{const s=$('tradeDecisionStatus');if(s)s.textContent='매도안 복사 전 최신 보유종목 분석이 필요합니다.'}return}
    const refreshOne=target.closest?.('[data-trade-refresh-holding]');
-   if(refreshOne){const row=findHolding(refreshOne.dataset.tradeRefreshHolding);if(row){const old=$('tradeDecisionStatus');if(old)old.textContent=`${row.name||row.code||row.query} 최신분석을 시작합니다.`;$('portfolioRefresh')?.click()}return}
+   if(refreshOne){const row=findHolding(refreshOne.dataset.tradeRefreshHolding);if(row){const old=$('tradeDecisionStatus');if(old)old.textContent=`${row.name||row.code||row.query} 최신분석을 시작합니다.`;refreshOne.disabled=true;refreshOne.textContent='분석중…';analyzePortfolioRow(row,true).then(()=>{renderPortfolio();refreshOne.disabled=false;refreshOne.textContent='이 종목 최신분석'}).catch(()=>{refreshOne.disabled=false;refreshOne.textContent='이 종목 최신분석'})}return}
   });
  }
  window.renderTradeDecision=renderTradeDecision;
