@@ -45,3 +45,45 @@ assert.equal(atr.target2,113);
 for(const pct of [null,0,-1,Infinity,100])assert.equal(context.leaderAtrScenario({...atrRow,metrics:{...atrRow.metrics,atr_pct:pct}}),null);
 assert.equal(context.leaderAtrScenario(row),null);
 console.log('ATR scenario assertions passed');
+
+const app=fs.readFileSync('static/app.js','utf8');
+context.sessionForItem=()=>({open,calendar_covered:true});
+vm.runInContext(app.slice(app.indexOf('function reportVerdict('),app.indexOf('function reportProsCons(')),context);
+for(const state of ['review','breakout_wait','pullback','watch','excluded','unverified']){
+ const leader={...row,state};
+ const d=decide(leader),v=context.reportVerdict({leader},99);
+ assert.equal(v.rank,d.rank);assert.equal(v.color,d.color);assert.equal(v.label,d.label);
+}
+assert.equal(context.reportVerdict({},99).rank,7);
+open=false;
+assert.equal(context.reportVerdict({leader:row},99).rank,7);
+console.log('Shared report decision palette assertions passed');
+
+vm.runInContext(app.slice(app.indexOf('function unifiedDecision('),app.indexOf('function applyDecisionDesign(')),context);
+open=true;
+assert.equal(context.unifiedDecision({ok:true,leader:row}).color,decide(row).color);
+assert.equal(context.unifiedDecision({ok:true}).rank,7);
+assert.equal(context.unifiedDecision({ok:true,hard_block:true,leader:row}).rank,7);
+assert.equal(context.unifiedDecision({ok:false,leader:row}).rank,7);
+console.log('Main card shared decision assertions passed');
+
+vm.runInContext(app.slice(app.indexOf('function priceRoleColor('),app.indexOf('function renderBudgetTop(')),context);
+assert.equal(context.priceRoleColor('entry'),'#0e7490');
+assert.equal(context.priceRoleColor('target'),'#b91c1c');
+assert.equal(context.priceRoleColor('stop'),'#2563eb');
+for(const v of [null,undefined,'',0,NaN,Infinity])assert.equal(context.pnlColor(v),'#64748b');
+assert.equal(context.pnlColor(1),'#b91c1c');
+assert.equal(context.pnlColor(-1),'#2563eb');
+const cells={};context.reportNative=(_,v)=>String(v);
+context.renderPriceMap({querySelector:k=>cells[k]??={style:{}}},{target1_krw:120,stop1_krw:90});
+assert.equal(cells['.pm-t1'].textContent,'120');
+assert.equal(cells['.pm-x1'].textContent,'90');
+assert.equal(cells['.pm-t2'].textContent,'미확인');
+console.log('Price map and portfolio semantic colors passed');
+
+const diagram=context.leaderScenarioChart(atr,'US');
+assert.match(diagram,/실제 시세 차트 아님/);
+for(const color of ['#2563eb','#0e7490','#b91c1c'])assert(diagram.includes(color));
+assert.equal(context.leaderScenarioChart(null,'US'),'');
+assert.equal(context.leaderScenarioChart({...atr,stop:atr.entry},'US'),'');
+console.log('Scenario diagram color and invalid data checks passed');
