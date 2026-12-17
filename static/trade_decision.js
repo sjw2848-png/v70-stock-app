@@ -21,6 +21,7 @@
   if(!item||candidateTier(item)!=='buy'||Number(item.qty||0)<=0)return false;
   if(sessionForItem(item).open!==true||sessionForItem(item).calendar_covered===false)return false;
   if(item.leader?.state!=='review')return false;
+  if(typeof leaderGateStatus!=='function')return false;
   if(requiredBuyGates.some(key=>leaderGateStatus(item,key)!=='PASS'))return false;
   return tradeQuoteFresh(item)&&tradeLevelsValid(item)&&!item.hard_block;
  }
@@ -36,6 +37,7 @@
   if(tier==='watch')return item.candidate_reason||'진입조건이 아직 완성되지 않았습니다. 가격·거래량을 기다립니다.';
   if(qty<=0)return '배정 수량이 0주입니다. 종목당 예산과 1회 허용손실 설정을 확인하세요.';
   if(item.leader?.state!=='review')return '주도주·위험 검증이 완료되지 않았습니다.';
+  if(typeof leaderGateStatus!=='function')return '주도주 검증 모듈을 불러오는 중입니다. 잠시 후 다시 확인하세요.';
   const missing=requiredBuyGates.filter(key=>leaderGateStatus(item,key)!=='PASS');
   if(missing.length)return `검증 대기: ${missing.join(' · ')}`;
   if(!tradeQuoteFresh(item))return '실시간 호가 또는 검증 시각이 3분을 초과했거나 확인되지 않았습니다.';
