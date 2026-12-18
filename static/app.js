@@ -593,7 +593,7 @@ function updateStorageDiagnostics(storage){
  lastStorageStatus=storage||lastStorageStatus;const el=$('storageDiagnostics');if(!el)return;const st=lastStorageStatus||{};
  if(st.durability==='database'){el.dataset.state='ok';el.innerHTML=`💾 <b>PostgreSQL 영구저장 연결됨</b> · ${st.database_source||'DATABASE_URL'} · 전용 ${st.database_namespace||'stock_app_state'} 테이블 · 계정/보유종목 자동저장`;}
  else if(st.durability==='persistent-disk'){el.dataset.state='ok';el.innerHTML='💾 <b>Persistent Disk 감지</b> · 계정/보유종목 파일을 영구 디스크에 저장합니다.'}
- else{el.dataset.state='warn';el.innerHTML='⚠️ <b>PostgreSQL 미연결</b> · 파일 임시저장만 사용 중입니다. V78.9.0 Blueprint DB 자동연결을 적용하거나 기존 로또 DB의 Internal URL을 DATABASE_URL에 연결하세요.'}
+ else{el.dataset.state='warn';el.innerHTML='⚠️ <b>무료 서버 임시저장</b> · Render 무료 서버의 파일은 재배포·재시작·절전 후 사라질 수 있습니다. 이 기기의 브라우저 저장자료와 JSON 자산 백업을 함께 유지하세요. 서버 동기화만으로 장기 보존을 보장하지 않습니다.'}
  if(st.last_error){el.dataset.state='warn';el.innerHTML+=`<br><small>DB 오류: ${escapeText(st.last_error)}</small>`}
 }
 function updateSyncDiagnostics(patch={}){
